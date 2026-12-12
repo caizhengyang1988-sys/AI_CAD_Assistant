@@ -1,38 +1,91 @@
-# AI_CAD_Assistant
+# AI 建模助手 · AI_CAD_Assistant
 
-Use AI to control CAD
+**Windows x64 · v0.3.0 · 多模型文字对话**
 
-**AI 建模助手 · Windows 前端预览版 v0.2.0**
+[下载 Windows 运行包](https://github.com/caizhengyang1988-sys/AI_CAD_Assistant/raw/refs/heads/main/dist/AI_CAD_Assistant-win-x64.zip) · [校验值](dist/SHA256SUMS) · [源码](src/) · [自动化测试](tests/)
 
-[下载 Windows x64 运行包](https://github.com/caizhengyang1988-sys/AI_CAD_Assistant/raw/refs/heads/main/dist/AI_CAD_Assistant-win-x64.zip) · [查看源码](src/) · [交互测试](tests/)
-
-独立的中文桌面窗口，可以置顶在 SOLIDWORKS 旁边。本版支持分模型配置 API 地址和密钥，并能连接已启动的 SOLIDWORKS 进程，手动运行已保存的 VBA 宏。聊天仍使用本地演示数据。对话中的“确认”只继续预览，真实的宏调用需要在连接窗口单独确认。
+独立的 Windows 桌面助手。配置模型后，可直接在主界面发送文字、接收流式回复、追问、停止生成和重试。聊天不会连接 SOLIDWORKS、读取 CAD 文件、调用工具或运行宏。原有的手动连接窗口仍可单独使用。
 
 <p>
-  <img src="docs/home.png" width="43%" alt="助手首页与建模需求输入区">
-  <img src="docs/confirmation.png" width="43%" alt="示例 VBA 和执行前确认">
+  <img src="docs/home.png" width="43%" alt="助手首页">
+  <img src="docs/chat.png" width="43%" alt="两轮文字对话的示例排版">
 </p>
+
+上图的问答内容来自界面测试样例。Windows 程序按所选配置调用模型服务，未配置时不会生成模拟回复。
 
 ## 运行
 
 1. 在 Windows 10 / 11 x64 上下载 [dist/AI_CAD_Assistant-win-x64.zip](dist/AI_CAD_Assistant-win-x64.zip)。若进入 GitHub 文件页面，请点 **Download raw file**。
 2. **解压整个 ZIP**，保留同级 DLL、配置文件和 `runtimes` 目录，双击 `AI_CAD_Assistant.exe`。程序默认出现在工作区右下角。
-3. 需要 [.NET Framework 4.8 或更高版本](https://dotnet.microsoft.com/download/dotnet-framework/net48) 和 [Microsoft Edge WebView2 Evergreen Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)。运行无需安装开发工具、配置 API Key 或启动 SOLIDWORKS。预览包未做代码签名。
+3. 需要 [.NET Framework 4.8 或更高版本](https://dotnet.microsoft.com/download/dotnet-framework/net48) 和 [Microsoft Edge WebView2 Evergreen Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)。运行无需安装开发工具、配置 API Key 或启动 SOLIDWORKS。运行包未做代码签名。
 4. 若出现初始化提示，请先检查解压后的文件结构、WebView2 运行时及当前用户对本地应用数据目录的写入权限。安装运行时后重新打开。
 
-## 配置大模型 API
+## 第一次测试 DeepSeek
 
-点击输入区的模型名称。点击模型行切换当前模型，点击这一行右侧的扳手只编辑该模型的配置。键盘可用上下键选择模型，右键移至扳手，Enter 打开。
+1. 点击首页 **配置当前模型**，或展开输入框下方的模型菜单，点击对应行的扳手。点击模型名称切换模型，扳手仅编辑该行。
+2. 使用官方服务时，保留预填的模型 ID、地址和接口格式，在 **API Key** 中粘贴该模型的密钥。两个预设分别保存配置。
+3. 点击 **测试连接**。程序使用当前表单向服务发送一条短消息，检查能否收到正文并显示往返时间。测试不提交历史、附件或自定义系统提示词，不会自动保存配置。调用会消耗服务商额度。
+4. 点击 **保存**。在主界面输入“请记住编号 A37”，再追问“刚才的编号是什么？”，即可检查聊天及同一模型的上下文。按 Enter 发送，Shift + Enter 换行。
+5. 出现错误时可直接从消息下方进入配置。检查实际请求地址和模型 ID，保存后点击 **重试**。HTTP 401 通常需要检查密钥和鉴权方式，404 检查路径和模型，429 检查频率与配额。
+
+| 菜单预设 | API 模型 ID | 默认请求地址 |
+| --- | --- | --- |
+| DeepSeek V4.1 Flash | `deepseek-flash` | `https://api.deepseek.com/chat/completions` |
+| DeepSeek V4 Pro | `deepseek-v4-pro` | `https://api.deepseek.com/chat/completions` |
+
+两个预设使用 Chat Completions 和 Bearer 鉴权，默认开启流式回复，关闭思考模式。模型标识见 [DeepSeek 首次调用 API](https://api-docs.deepseek.com/zh-cn/)。通过第三方网关或私有化部署时，请以实际服务的模型 ID 为准。
 
 <p>
-  <img src="docs/models.png" width="43%" alt="每个模型右侧均有单独的扳手">
-  <img src="docs/api.png" width="43%" alt="API 地址、密钥和加密保存说明">
+  <img src="docs/models.png" width="43%" alt="两个预设、扳手和新增入口">
+  <img src="docs/api.png" width="43%" alt="模型名称、图标、模型 ID、API 地址和测试连接">
 </p>
 
-- **API 地址** 填写服务端的完整 HTTP(S) 地址，例如 `https://api.example.com/v1` 或本机服务的 `http://localhost:8080/v1`。不要把 Key 填入地址。当前不接收含查询参数、用户信息或片段的 URL。
-- **API Key** 只用于本机配置。无需鉴权的本地模型可以留空。点击眼睛只能预览本次输入的新值。保存后重开只显示“已配置”，不会把旧密钥发送回页面。保留原地址时留空会沿用旧值，换地址时需重新输入或删除旧密钥。
-- “清除配置”需再次点击确认，仅删除当前模型的配置。Windows 程序按模型分别加密保存。浏览器预览不会保存真实密钥。
-- 保存时不请求 API，不验证额度或模型可用性。聊天仍由本地示例驱动。
+## 新增与编辑模型
+
+- 菜单最下方点 **新增**，填写显示名称、模型 ID、接口格式和地址。保存后自动选中新模型。显示名称仅用于界面，模型 ID 用于实际请求。
+- 点击显示名称左侧的图标，可选 8 个内置图标或上传不超过 2 MB 的 PNG、JPG、WebP。自定义图标在本机等比缩放到 96 × 96，保存后菜单和输入区同步更新。
+- 配置页下方显示实际请求 URL。可填基础地址，如 `http://localhost:8080/v1`，也可勾选 **完整地址** 直接给出网关请求路径。地址不接受查询参数、账号密码或片段。公网请使用 HTTPS。为保护密钥，客户端不自动跟随重定向。
+- 重开时只显示密钥状态，眼睛按钮仅显示本次新输入的值。地址不变时留空表示沿用，改地址时需重新输入密钥或勾选删除原密钥。预设可以重置，自建模型可以删除，均需要二次点击确认。
+- 从 v0.2 升级后会沿用同一 Windows 用户保存的配置。原有 Qwen3 和本地模型仅在之前保存过配置时作为自建项保留。请核对部署使用的模型 ID。旧版演示对话可查看，演示内容不会发送给模型。
+
+### 高级选项
+
+接口配置参考了 [CC Switch](https://github.com/farion1231/cc-switch) 的多服务商管理方式。以下路径以只填服务根地址时为例。
+
+| 接口格式 | 自动构建的路径 | 自动鉴权 |
+| --- | --- | --- |
+| OpenAI Chat Completions | `/v1/chat/completions`，DeepSeek 官方为 `/chat/completions` | Bearer |
+| OpenAI Responses | `/v1/responses` | Bearer |
+| Anthropic Messages | `/v1/messages` | x-api-key |
+| Google Gemini | `/v1beta/models/{模型 ID}:generateContent`，流式用 `streamGenerateContent` | x-goog-api-key |
+
+可手动覆盖鉴权方式，支持 Bearer、x-api-key、api-key、x-goog-api-key 或不发送密钥。无鉴权的本地服务可以留空。Gemini 流式请求会自动附加 `alt=sse`。
+
+- 可选温度、Top P、最大输出 Token、超时、系统提示词和流式开关。采样参数留空时不发送。Anthropic 未填写最大输出时用 4096。超时默认 120 秒，范围 5 至 1800 秒。
+- 对支持 DeepSeek 思考参数的 Chat Completions 服务，可选择关闭或不同推理强度。明确开启时省略温度与 Top P。通用兼容接口建议使用“跟随服务端”以省略 DeepSeek 扩展字段。
+- 若网关不支持流式传输，可关闭流式回复再试。确认接口可用后还应在主界面测试一次，核对所选服务能否处理系统提示词和多轮消息。
+
+## 对话与数据
+
+- 同一会话仅携带同一模型配置下最近的完整问答，最多 32 轮，连同当前消息限制在 14 万个字符内。新建会话、切换模型或改换服务地址、模型 ID、协议时，新目标不会收到旧目标的问答。中断、报错和演示内容不作为后续上下文。
+- 回复可复制，最后一条回复旁的保存图标可导出本地对话文本。停止生成会保留已显示的文字，服务商可能已经计费。
+- 点击 **+** 或拖入文件可保留本地附件标记。支持 SLDPRT、SLDASM、STEP、IGES、STL、X_T、DWG 等格式，每条最多 12 个。聊天只发送文字，附件名、路径、内容和图标均不作为附件提交。
+- 文字消息会发给当前模型服务。请遵守单位的数据使用要求，勿在消息、系统提示词、截图或源码中放入 API Key。
+
+| 快捷键 | 用途 |
+| --- | --- |
+| Enter / Shift + Enter | 发送 / 换行，输入法组词过程中不会触发发送 |
+| Ctrl + O | 打开 CAD 文件选择窗口 |
+| Ctrl + N / Ctrl + H | 新建对话 / 查看历史 |
+| Esc | 关闭弹窗或菜单，无弹层时停止生成 |
+| ↑ / ↓ / Enter | 在菜单中选择并确定选项 |
+
+## 数据边界
+
+- 模型配置与 VBA 路径等分别保存在 `%LOCALAPPDATA%\AI_CAD_Assistant\Settings` 下的加密文件中，使用 [Windows DPAPI](https://learn.microsoft.com/en-us/dotnet/api/system.security.cryptography.protecteddata?view=netframework-4.8) 的当前用户范围。该保护不隔离同一用户身份运行的其他进程。请勿把密钥放在聊天内容、截图或源码中。
+- 聊天附件不发起模型请求，不读取 CAD 几何、文件正文或图片内容。附件仅记录文件名、大小和修改时间。文件位置由系统选择器处理，聊天附件不向页面传递绝对路径。单独选择的宏工程会在设置页显示路径。
+- 对话、草稿、所选模型的编号及附件元数据存放于当前用户的 WebView2 本地存储，目录位于 `%LOCALAPPDATA%\AI_CAD_Assistant\WebView2`。对话记录未做单独加密，最多保存 30 个会话，可在历史窗口搜索、恢复或删除。请避免在共享电脑上输入敏感内容。
+- 首次打开使用默认选项。后续启动恢复上次会话。新建或切换对话时会停止当前回复。关闭后再次打开，中断的步骤不会自动执行。
 
 ## 连接 SOLIDWORKS 并运行 VBA
 
@@ -54,30 +107,7 @@ Public Sub main()
 End Sub
 ```
 
-聊天中的 `.bas` 代码预览不能直接作为宏工程运行。真实调用需要已保存的 `.swp` 文件、模块和过程名。详情参阅 SOLIDWORKS 官方文档 [RunMacro2](https://help.solidworks.com/2024/english/api/sldworksapi/SOLIDWORKS.Interop.sldworks~SOLIDWORKS.Interop.sldworks.ISldWorks~RunMacro2.html)、[GetMacroMethods](https://help.solidworks.com/2022/english/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.ISldWorks~GetMacroMethods.html) 和 [swRunMacroOption_e](https://help.solidworks.com/2026/English/api/swconst/SolidWorks.Interop.swconst~SolidWorks.Interop.swconst.swRunMacroOption_e.html)。
-
-## 复现视频中的交互
-
-1. 点击输入区左下角的 **+ → 上传 CAD 文件**，在 Windows 原生文件窗口中选择一个或多个文件。也可以拖入文件。支持 SLDPRT、SLDASM、SLDDRW、STEP、IGES、STL、X_T、DWG 等格式。每条消息最多 12 个附件，点击附件右侧的 × 可移除。
-2. 点击 **修改尺寸或特征** 填入视频中的提示词，也可直接输入“请将涡轮叶片的高度增大10%，壁厚减小20%”。点击模型名可切换演示选项，初始选项为 **DeepSeek V4.1 Flash**。
-3. 按 Enter 发送。展开步骤查看说明，点击复制按钮可复制示例 VBA。脚本仅含打印示例，确认前可以停止或修改需求。
-4. 输入“确认”或点 **确认演示**，观察后续状态。**另存为记录** 导出 UTF-8 文本，**撤销修改** 只改变当前预览状态。
-5. 标题栏依次提供新建对话、历史对话、置顶、最小化和关闭。拖动标题栏可以移动窗口，拖动边缘可以调整大小。
-
-| 快捷键 | 用途 |
-| --- | --- |
-| Enter / Shift + Enter | 发送 / 换行，输入法组词过程中不会触发发送 |
-| Ctrl + O | 打开 CAD 文件选择窗口 |
-| Ctrl + N / Ctrl + H | 新建对话 / 查看历史 |
-| Esc | 关闭弹窗或菜单，无弹层时停止生成 |
-| ↑ / ↓ / Enter | 在菜单中选择并确定选项 |
-
-## 数据边界
-
-- 模型配置与 VBA 路径等分别保存在 `%LOCALAPPDATA%\AI_CAD_Assistant\Settings` 下的加密文件中，使用 [Windows DPAPI](https://learn.microsoft.com/en-us/dotnet/api/system.security.cryptography.protecteddata?view=netframework-4.8) 的当前用户范围。该保护不隔离同一用户身份运行的其他进程。请勿把密钥放在聊天内容、截图或源码中。
-- 聊天附件不发起模型请求，不读取 CAD 几何、文件正文或图片内容。附件仅记录文件名、大小和修改时间。文件位置由系统选择器处理，聊天附件不向页面传递绝对路径。单独选择的宏工程会在设置页显示路径。
-- 对话、草稿、模型选项及附件元数据存放于当前用户的 WebView2 本地存储，目录位于 `%LOCALAPPDATA%\AI_CAD_Assistant\WebView2`。最多保存 30 个会话，可在历史窗口搜索、恢复或删除。请避免在共享电脑上输入敏感内容。
-- 首次打开使用默认选项。后续启动恢复上次会话。新建或切换对话时会停止当前预览。关闭后再次打开，中断的步骤不会自动执行。
+聊天中出现的代码只作文本显示。真实调用需要已保存的 `.swp` 文件、模块和过程名。详情参阅 SOLIDWORKS 官方文档 [RunMacro2](https://help.solidworks.com/2024/english/api/sldworksapi/SOLIDWORKS.Interop.sldworks~SOLIDWORKS.Interop.sldworks.ISldWorks~RunMacro2.html)、[GetMacroMethods](https://help.solidworks.com/2022/english/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.ISldWorks~GetMacroMethods.html) 和 [swRunMacroOption_e](https://help.solidworks.com/2026/English/api/swconst/SolidWorks.Interop.swconst~SolidWorks.Interop.swconst.swRunMacroOption_e.html)。
 
 ## 文件说明
 
@@ -91,28 +121,32 @@ End Sub
 | `src/App.config` | 运行时版本与 DPI 设置 |
 | `src/Host/Program.cs` | STA 桌面入口、启动异常提示 |
 | `src/Host/AssistantWindow.cs` | 顶层窗口、缩放、拖动、置顶、最小化、WebView2 初始化及消息分发 |
+| `src/Host/ModelProfile.cs` | 模型预设、参数范围、地址及密钥校验 |
+| `src/Host/ChatController.cs` | HTTP 请求、超时与取消、流式解析和错误提示 |
+| `src/Host/ChatProtocol.cs` | 按接口构造地址、鉴权头、请求体并提取回复正文 |
 | `src/Host/SettingsController.cs` | 配置请求分发、原生宏选择、运行前二次确认及断线检测 |
 | `src/Host/SettingsStore.cs` | 当前用户 DPAPI 加密读写、地址与宏入口校验 |
 | `src/Host/SolidWorksBridge.cs` | 专用 STA 线程、COM 连接、VBA 入口读取和已确认的宏调用 |
-| `src/Host/FileDialogs.cs` | Windows 文件多选和演示记录另存为 |
+| `src/Host/FileDialogs.cs` | Windows 文件多选和对话记录另存为 |
 | `src/Host/LocalPage.cs` | 从程序集读取内嵌资源，限定页面来源和导航，无需 HTTP 服务 |
 | `src/Host/Assistant.ico` | 应用程序、任务栏及原生窗口图标 |
 | `src/Host/app.manifest` | 普通用户运行权限、Windows 兼容性与高 DPI 声明 |
 | `src/UI/index.html` | 可交互控件、图标符号和弹窗的界面结构 |
 | `src/UI/styles.css` | 排版、菜单、代码区、窄窗口与低高度布局 |
-| `src/UI/app.js` | 输入、快捷键、附件、对话切换、确认及停止等事件处理 |
+| `src/UI/app.js` | 输入、快捷键、附件、对话切换、重试及停止等事件处理 |
 | `src/UI/platform.js` | Windows 消息桥与浏览器预览适配，集中管理文件类型 |
-| `src/UI/preview.js` | 离线演示提供程序、模型选项、示例代码与步骤事件 |
-| `src/UI/render.js` | 附件卡片、对话、工具步骤、代码高亮和结果控件 |
-| `src/UI/settings.js` | 模型配置弹窗、连接状态、宏配置及宿主请求与响应 |
+| `src/UI/models.js` | 模型列表、表单、图标、地址预览与测试连接 |
+| `src/UI/chat.js` | 上下文筛选、流式事件和取消操作 |
+| `src/UI/render.js` | 附件、对话、代码块的安全排版和操作按钮 |
+| `src/UI/settings.js` | Windows 配置消息、连接状态、宏配置及宿主请求与响应 |
 | `src/UI/store.js` | 本地会话、草稿、恢复和删除逻辑 |
 | `src/UI/brand.svg`、`deepseek.svg`、`part.svg` | 助手、模型选项及 SOLIDWORKS 附件的矢量图标 |
 | `tests/settings_smoke.py` | 在普通及窄窗口中测试配置、按模型隔离、连接状态和取消分支 |
 | `tests/BridgeSmoke.cs` | 用模拟对象测试 STA、入口筛选、PID 检查和 VBA 参数 |
 | `tests/ui_smoke.py` | Chromium 自动化交互测试，所有附件使用临时测试数据 |
-| `tests/WindowsSmoke.cs`、`tests/windows-smoke.cmd` | 通过实际桌面窗体测试资源加载、置顶、原生文件对话框和确认流程 |
+| `tests/WindowsSmoke.cs`、`tests/windows-smoke.cmd` | 通过实际桌面窗体测试资源加载、置顶、原生文件对话框和本机模拟 API 的四种协议、鉴权、流式回复及上下文 |
 | `.github/workflows/windows.yml` | Windows 构建和桌面测试，可手动触发 |
-| `docs/home.png`、`docs/confirmation.png`、`docs/models.png`、`docs/api.png`、`docs/connection.png` | 本文使用的前端界面预览 |
+| `docs/home.png`、`docs/chat.png`、`docs/models.png`、`docs/api.png`、`docs/connection.png` | 本文使用的前端界面预览 |
 | `.gitignore`、`.gitattributes` | 忽略本地构建产物，统一文本换行和二进制文件处理 |
 
 ## 开发与验证
@@ -124,9 +158,9 @@ End Sub
 .\tests\windows-smoke.cmd
 ```
 
-构建目录是 `artifacts\win-x64`。Windows 测试在单独的进程和测试目录中载入编译后的窗体，调起并取消原生打开窗口。测试使用独立目录和临时凭据验证 DPAPI。自动化测试中的 SOLIDWORKS 接口使用模拟对象，不会打开用户的零件。真实 VBA 互操作需要在本机安装 SOLIDWORKS 后按上文联调。
+构建目录是 `artifacts\win-x64`。Windows 测试在单独的进程和测试目录中载入编译后的窗体，调起并取消原生打开窗口。测试使用临时凭据、独立用户数据目录和仅绑定本机回环地址的 HTTP 服务验证 DPAPI、请求头、协议、SSE、上下文及错误处理。CI 还校验同版本已提交 ZIP 并在解压目录中重复测试。测试不会调用付费账号。自动化测试中的 SOLIDWORKS 接口使用模拟对象，不会打开用户的零件。真实 VBA 互操作需要在本机安装 SOLIDWORKS 后按上文联调。
 
-只改界面时，可直接用 Edge 打开 `src/UI/index.html`。浏览器预览隐藏桌面专属的置顶、最小化与关闭按钮，文件选择、复制和文本导出使用浏览器接口。界面测试需要 Python 3.10+ 和 Playwright。
+浏览器预览不持久化模型设置和密钥，不会调用模型。仅检查布局时，可用 Edge 打开 `src/UI/index.html`。浏览器预览隐藏桌面专属的置顶、最小化与关闭按钮，文件选择、复制和文本导出使用浏览器接口。界面测试需要 Python 3.10+ 和 Playwright。
 
 ```powershell
 python -m pip install playwright
@@ -136,9 +170,3 @@ python tests/settings_smoke.py
 ```
 
 如本地已有 Chromium，可以设置环境变量 `CHROMIUM_PATH` 指向它的可执行文件。浏览器交互测试与 Windows 原生窗口测试相互独立。
-
-## 后续接入方式
-
-当前的 `PreviewProvider.run(request, emit, signal)` 是界面与演示逻辑的分界。请求包含文本、所选模型、附件元数据和待确认方案。步骤、代码片段、待确认方案和结果通过事件更新页面，停止操作通过 `AbortSignal` 传递。
-
-后续模型客户端可在 C# 宿主内按模型读取配置，通过结构化消息返回结果。若让模型提议真实改动，应由宿主绑定任务、目标文档和已审查的宏，再由用户单独确认。当前接口不接收任意脚本文本。
