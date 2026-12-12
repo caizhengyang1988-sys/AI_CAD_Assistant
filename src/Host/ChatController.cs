@@ -144,16 +144,21 @@ namespace CadAssistant
                             payload.Clear();
                             if (data.Length > 0)
                             {
-                                string piece = ChatProtocol.Decode(protocol, data, out bool done);
+                                string piece = ChatProtocol.Decode(protocol, data, out bool done, out string warning);
                                 if (!string.IsNullOrEmpty(piece))
                                 {
                                     emit(piece);
                                     hasText |= !string.IsNullOrWhiteSpace(piece);
                                 }
+                                if (warning != null) throw new ChatError(warning);
                                 if (done) break;
                             }
                         }
-                        if (line == null) break;
+                        if (line == null)
+                        {
+                            if (sse && hasText) throw new ChatError("流式连接提前关闭。请重试或在高级选项中关闭流式回复。");
+                            break;
+                        }
                     }
                     if (!hasText) throw new ChatError("接口未返回正文，请检查模型 ID、接口格式和输出上限。");
                 }

@@ -197,6 +197,11 @@ internal sealed class ChatFixture : IDisposable
         await Until("!document.body.innerText.includes('" + token + "') && !JSON.stringify(localStorage).includes('" +
             token + "')", "Raw error exposed secret.");
         Console.WriteLine("PASS Authenticated HTTP, SSE, multi-turn JSON and redacted 401");
+        await Round("say('incomplete-turn')",
+            "document.querySelector('.turn:last-child.error .answer')?.textContent==='partial'",
+            "data: {\"choices\":[{\"delta\":{\"content\":\"partial\"}}]}\n\n", "text/event-stream", ok, chat, bearer,
+            "incomplete-turn");
+        Console.WriteLine("PASS Premature SSE close keeps the partial reply but marks it incomplete");
         var protocols = new[] { "responses", "anthropic", "gemini" };
         var routes = new[] { "/v1/responses", "/v1/messages", "/v1/models/test-model:generateContent" };
         var keys = new[] { bearer, "x-api-key: ", "x-goog-api-key: " };
@@ -214,6 +219,11 @@ internal sealed class ChatFixture : IDisposable
         await Until(saved + " && byId('model-name').textContent==='Test model' && document.querySelectorAll('.configure').length===3",
             "New profile not selected.");
         Console.WriteLine("PASS Responses, Anthropic and Gemini request paths, auth, responses and new profile");
+        File.WriteAllText(Path.Combine(root,"Settings","ds-pro.dat"), "unreadable test fixture");
+        await web.ExecuteScriptAsync("window.catalogOk=false; SettingsUI.request('model.list').then(list=>" +
+            "window.catalogOk=list.length===3 && list[0].hasKey && list[1].unavailable && list[2].options.name==='Test model')");
+        await Until("window.catalogOk", "Damaged profile blocked another profile.");
+        Console.WriteLine("PASS Corrupt configuration isolated from saved custom and default profiles");
     }
 
     public void Dispose() { listener.Stop(); }

@@ -136,9 +136,10 @@ namespace CadAssistant
             .Select(x => Text(x,"text")));
 
         // Only public answer text is forwarded. Never render tool arguments or reasoning deltas.
-        internal static string Decode(string protocol, string raw, out bool done)
+        internal static string Decode(string protocol, string raw, out bool done, out string warning)
         {
             done = false;
+            warning = null;
             if (raw.Trim() == "[DONE]") { done = true; return ""; }
             Map obj;
             try { obj = new JavaScriptSerializer().DeserializeObject(raw) as Map; }
@@ -152,7 +153,7 @@ namespace CadAssistant
                 if (type == "message_stop") done = true;
                 var delta = Get(obj,"delta");
                 if (Text(delta,"stop_reason") == "max_tokens" || Text(obj,"stop_reason") == "max_tokens")
-                    throw new ChatError("已达输出上限，请提高最大输出 Token 数。");
+                    warning = "已达输出上限，请提高最大输出 Token 数。";
                 return type == "content_block_delta" && Text(delta,"type") == "text_delta" ?
                     Text(delta,"text") : Blocks(Get(obj,"content"));
             }
@@ -160,20 +161,21 @@ namespace CadAssistant
             {
                 if (type == "response.completed") { done = true; return ""; }
                 if (type == "response.incomplete" || Text(obj,"status") == "incomplete")
-                    throw new ChatError("回答不完整，请检查输出上限或服务端限制。");
+                    warning = "回答不完整，请检查输出上限或服务端限制。";
                 if (type == "response.output_text.delta" || type == "response.refusal.delta") return Text(obj,"delta");
                 return string.Concat(Items(Get(obj,"output")).Select(x => Blocks(Get(x,"content"))));
             }
             if (protocol == "gemini")
             {
                 object candidate = Items(Get(obj,"candidates")).FirstOrDefault();
-                if (Text(candidate,"finishReason") == "MAX_TOKENS") throw new ChatError("已达输出上限，请调整最大输出 Token 数。");
+                if (Text(candidate,"finishReason") == "MAX_TOKENS") warning = "已达输出上限，请调整最大输出 Token 数。";
                 if (Text(candidate,"finishReason") != "") done = true;
                 return string.Concat(Items(Get(Get(candidate,"content"),"parts"))
                     .Where(x => !true.Equals(Get(x,"thought"))).Select(x => Text(x,"text")));
             }
             object first = Items(Get(obj, "choices")).FirstOrDefault();
-            if (Text(first,"finish_reason") == "length") throw new ChatError("回答达到长度限制，请增大输出上限。");
+            if (Text(first,"finish_reason") == "length") warning = "回答达到长度限制，请增大输出上限。";
+            if (Text(first,"finish_reason") == "stop") done = true;
             var payload = Get(first, "delta") ?? Get(first, "message");
             var content = Get(payload, "content");
             return content as string ?? (content is object[] ? Blocks(content) : Text(payload,"refusal"));

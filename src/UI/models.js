@@ -128,9 +128,14 @@ window.Models = (() => {
     $('advanced').open = false;
     reveal(false);
     update();
+    lock();
+    if (profile.unavailable)
+      feedback('此配置无法读取。请切换到原 Windows 账户，或确认无需保留后' +
+        (preset(profile.id) ? '重置' : '删除') + '该配置。','error');
     dialog.showModal();
     dialog.querySelector('.config-body').scrollTop = 0;
-    if (id && !profile.hasKey) $('api-key').focus({preventScroll:true});
+    if (profile.unavailable) dialog.querySelector('.dismiss').focus();
+    else if (id && !profile.hasKey) $('api-key').focus({preventScroll:true});
     else $('api-name').focus({preventScroll:true});
   }
   function values() {
@@ -149,14 +154,17 @@ window.Models = (() => {
     const key = $('api-key').value.trim(), deleteKey = $('api-delete').checked;
     if (!options.name || !options.modelId || /\s/.test(options.modelId)) throw new Error('请填写显示名称及不含空格的模型 ID。');
     if (!previewUrl()) throw new Error('请填写 HTTP(S) 地址，不要包含账号、密码或查询参数。');
+    if (options.auth === 'none' && key)
+      throw new Error('当前已选择不发送密钥，请清空新密钥或更改鉴权方式。');
     if (profile.hasKey && profile.endpoint !== endpoint && !deleteKey && !key)
       throw new Error('更换地址时，请重新输入密钥或勾选删除原密钥。');
     if (options.protocol !== 'chat') options.thinking = 'default';
     return {model:profile.id,options,endpoint,key,deleteKey};
   }
   function lock() {
-    $('api-fields').disabled = $('api-save').disabled = $('api-clear').disabled = !!probe || saving;
-    $('api-test').disabled = saving;
+    $('api-clear').disabled = !!probe || saving;
+    $('api-fields').disabled = $('api-save').disabled = !!probe || saving || !!profile.unavailable;
+    $('api-test').disabled = saving || !!profile.unavailable;
     $('api-test').textContent = probe ? '停止测试' : '测试连接';
   }
   async function test() {
@@ -202,9 +210,16 @@ window.Models = (() => {
     request = transport;
     notify = toast;
     changed = refresh;
-    if (desktop) items = await request('model.list');
+    if (desktop) {
+      items = await request('model.list');
+      if (items.some(p => p.unavailable)) notify('部分配置无法读取，请点击相应模型的扳手查看。');
+    }
     else $('api-note').textContent = '仅浏览器预览，不保存密钥。请在 Windows 程序中测试。';
-    $('api-fields').oninput = update;
+    $('api-fields').oninput = e => {
+      if (e.target.id === 'api-model' && !/^deepseek[-/]/i.test(e.target.value.trim()))
+        $('api-thinking').value = 'default';
+      update();
+    };
     $('icon-button').onclick = () => showIcons($('icon-picker').hidden);
     $('icon-import').onclick = () => $('icon-file').click();
     $('icon-file').onchange = importIcon;

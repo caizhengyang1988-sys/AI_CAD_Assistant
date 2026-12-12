@@ -208,7 +208,7 @@
     const text = input.value.trim();
     if (!text) return;
     const p = Models.get(s.model);
-    if (!p.options.modelId || (!p.hasKey && /^https?:\/\/api\.deepseek\.com([/:]|$)/i.test(p.endpoint))) {
+    if (p.unavailable || !p.options.modelId || (!p.hasKey && /^https?:\/\/api\.deepseek\.com([/:]|$)/i.test(p.endpoint))) {
       Models.edit(p.id);
       return;
     }

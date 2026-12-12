@@ -94,16 +94,38 @@ namespace CadAssistant
             return profile;
         }
 
+        // Individual records may be undecryptable after a Windows account move.
+        // Keep the rest of the catalog usable without replacing any saved key.
+        private object CatalogItem(string id, out long created)
+        {
+            try
+            {
+                var p = Model(id);
+                created = p.created;
+                return p.View(id);
+            }
+            catch (Exception e) when (e is CryptographicException || e is IOException ||
+                e is ArgumentException || e is UnauthorizedAccessException)
+            {
+                created = long.MaxValue;
+                var options = Preset(id) ? ModelOptions.Defaults(id) :
+                    new ModelOptions { name = "无法读取 · " + id.Substring(0, Math.Min(9, id.Length)) };
+                return new { id, options, endpoint = "", hasKey = false, unavailable = true };
+            }
+        }
+
         internal object[] Catalog()
         {
             var items = new System.Collections.Generic.List<object>();
-            foreach (var id in new[] { "ds-flash", "ds-pro" }) items.Add(Model(id).View(id));
+            foreach (var id in new[] { "ds-flash", "ds-pro" }) items.Add(CatalogItem(id, out _));
             if (Directory.Exists(directory))
             {
                 var ids = Directory.EnumerateFiles(directory, "*.dat").Select(Path.GetFileNameWithoutExtension)
                     .Where(id => IsModelId(id) && !Preset(id));
-                items.AddRange(ids.Select(id => new { id, p = Model(id) }).OrderBy(x => x.p.created)
-                    .Select(x => x.p.View(x.id)));
+                items.AddRange(ids.Select(id => {
+                    object item = CatalogItem(id, out long created);
+                    return new { item, created };
+                }).OrderBy(x => x.created).Select(x => x.item));
             }
             return items.ToArray();
         }
@@ -111,7 +133,7 @@ namespace CadAssistant
         internal void ClearModel(string id)
         {
             if (!IsModelId(id)) throw new InvalidOperationException("未知的模型。");
-            File.Delete(PathFor(id));
+            if (Directory.Exists(directory)) File.Delete(PathFor(id));
         }
 
         // Testing an edited configuration is transient. Credentials are never
@@ -130,7 +152,7 @@ namespace CadAssistant
             var next = new Profile { endpoint = address, key = input.deleteKey ? "" : key, options = input.options,
                 created = old.created == 0 ? DateTime.UtcNow.Ticks : old.created };
             next.Validate();
-            bool same = old.endpoint == next.endpoint && old.options?.modelId == next.options.modelId
+            bool same = old.contextId != input.model && old.endpoint == next.endpoint && old.options?.modelId == next.options.modelId
                 && old.options?.protocol == next.options.protocol && old.options?.exact == next.options.exact;
             next.contextId = same ? old.contextId : Guid.NewGuid().ToString("N");
             return next;
