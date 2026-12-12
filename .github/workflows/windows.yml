@@ -1,0 +1,25 @@
+name: Windows desktop
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'src/**'
+      - 'tests/WindowsSmoke.cs'
+      - 'tests/windows-smoke.cmd'
+      - 'build.cmd'
+      - '.github/workflows/windows.yml'
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Compile Windows x64 package
+        run: .\build.cmd
+      - name: Exercise WebView2 and Windows file picker
+        run: .\tests\windows-smoke.cmd

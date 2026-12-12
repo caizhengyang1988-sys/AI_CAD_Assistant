@@ -1,0 +1,331 @@
+(() => {
+  'use strict';
+  const $ = id => document.getElementById(id);
+  const {node, button, tool, icon, chip, renderTurn, modelIcon} = Views;
+  const provider = PreviewProvider;
+  const input = $('prompt');
+  const viewport = $('viewport');
+  const log = $('messages');
+  let toastTimer, busy = null, removeId, suggestAnalysis = false;
+  const store = ChatStore(provider.models, toast);
+  const active = () => store.active;
+  function toast(text) {
+    clearTimeout(toastTimer);
+    $('toast').textContent = text;
+    $('toast').hidden = false;
+    toastTimer = setTimeout(() => $('toast').hidden = true, 2600);
+  }
+  function scrollEnd() { viewport.scrollTop = viewport.scrollHeight; }
+  function setPrompt(text, focus = true) {
+    input.value = text;
+    updateDraft();
+    if (focus) input.focus();
+  }
+  function updateDraft() {
+    active().draft = input.value;
+    store.save(true);
+    resizeInput();
+    setButton();
+  }
+  function resizeInput() {
+    input.style.height = 'auto';
+    input.style.height = input.scrollHeight + 'px';
+  }
+  function setButton() {
+    const b = $('send');
+    b.disabled = !busy && !input.value.trim() && !active().files.length;
+    b.setAttribute('aria-label', busy ? '停止生成' : '发送');
+    b.title = busy ? '停止生成  Esc' : '发送  Enter';
+    b.classList.toggle('busy', !!busy);
+    b.replaceChildren(icon(busy ? 'stop' : 'send'));
+    input.placeholder = active().pending ? '输入“确认”以执行，或补充修改要求' :
+      active().files.length ? '描述对零件的修改要求…' :
+      active().turns.length ? '继续输入建模要求…' : '描述建模需求，或点击 + 上传 CAD 文件';
+  }
+  function showFiles() {
+    const files = active().files;
+    $('files').hidden = !files.length;
+    $('files').replaceChildren(...files.map((file, i) => chip(file, () => {
+      files.splice(i, 1);
+      store.save(true);
+      showFiles();
+      input.focus();
+    })));
+    setButton();
+  }
+  function addFiles(files) {
+    const suggest = suggestAnalysis;
+    suggestAnalysis = false;
+    if (!files.length) return;
+    const messages = new Set();
+    const chosen = active().files;
+    for (const f of files) {
+      const ext = f.name.split('.').pop().toLowerCase();
+      if (!f.name.includes('.') || ![...CadPlatform.cad, ...CadPlatform.docs].includes(ext)) {
+        messages.add('已跳过不支持的文件格式');
+      } else if (chosen.some(c => c.name === f.name && c.size === f.size && c.modified === f.modified)) {
+        messages.add('已跳过重复文件');
+      } else if (chosen.length >= 12) messages.add('每条消息最多添加 12 个文件');
+      else chosen.push(f);
+    }
+    if (messages.size) toast([...messages].join('，'));
+    if (suggest && chosen.length && !input.value.trim()) setPrompt('请打开并分析所选 CAD 零件的主要特征。');
+    store.save(true);
+    showFiles();
+    input.focus();
+  }
+  function openPicker(mode, suggest = false) {
+    closeMenus();
+    suggestAnalysis = suggest;
+    CadPlatform.pick(mode);
+  }
+  function modelMenu() {
+    const menu = $('model-menu');
+    $('model-icon').replaceChildren(modelIcon(active().model));
+    $('model-name').textContent = active().model;
+    menu.replaceChildren(node('div', 'menu-label', '选择模型 · 仅演示切换'));
+    for (const name of provider.models) {
+      const selected = active().model === name;
+      const option = button(name, () => {
+        active().model = name;
+        store.save();
+        closeMenus();
+        modelMenu();
+        input.focus();
+      });
+      option.setAttribute('role', 'menuitemradio');
+      option.setAttribute('aria-checked', String(selected));
+      option.prepend(modelIcon(name));
+      if (selected) option.append(icon('tick','tick'));
+      menu.append(option);
+    }
+  }
+  function closeMenus(refocus = false) {
+    for (const id of ['add','model']) {
+      const menu = $(id + '-menu');
+      if (refocus && !menu.hidden) $(id).focus();
+      menu.hidden = true;
+      $(id).setAttribute('aria-expanded','false');
+    }
+  }
+  function toggleMenu(id) {
+    const menu = $(id + '-menu');
+    const open = menu.hidden;
+    closeMenus();
+    if (open) {
+      menu.hidden = false;
+      $(id).setAttribute('aria-expanded','true');
+      (menu.querySelector('[aria-checked=true]') || menu.querySelector('button')).focus();
+    }
+  }
+
+  function exportRecord() {
+    const rows = ['AI 建模助手 · 本地演示记录', '未调用大模型或 SOLIDWORKS。所有步骤均为界面示例。', ''];
+    for (const t of active().turns) {
+      rows.push('用户', t.text, ...t.files.map(f => f.name), '', 'AI 建模助手 · ' + t.model);
+      for (const item of t.steps) if (item.done) rows.push(item.label + ' / ' + item.tool);
+      if (t.code) rows.push(t.code);
+      if (t.body) rows.push(t.body);
+      if (t.summary) rows.push(t.summary);
+      if (t.undone) rows.push('已撤销预览');
+      if (t.state === 'stopped') rows.push('已停止');
+      rows.push('');
+    }
+    CadPlatform.save(rows.join('\n').replace(/\r?\n/g, '\r\n'));
+  }
+
+  const events = {
+    copy: value => CadPlatform.copy(value, toast),
+    save: exportRecord,
+    respond: text => {
+      if (busy) return;
+      if (input.value.trim() || active().files.length) {
+        toast('请先发送或清空正在编辑的内容');
+        input.focus();
+        return;
+      }
+      setPrompt(text);
+      submit();
+    },
+    undo: () => {
+      const last = active().turns.at(-1);
+      if (busy || last?.state !== 'result') return;
+      last.undone = true;
+      store.save(true);
+      redraw();
+      toast('已撤销本次演示结果');
+    }
+  };
+  function redraw() {
+    const turns = active().turns;
+    $('welcome').hidden = !!turns.length;
+    log.hidden = !turns.length;
+    log.replaceChildren(...turns.map((turn, i) => renderTurn(turn, i === turns.length - 1, events)));
+    input.value = active().draft;
+    resizeInput();
+    modelMenu();
+    showFiles();
+    scrollEnd();
+  }
+  function redrawLast() {
+    const follow = viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop < 65;
+    const prev = log.lastElementChild;
+    const opened = [...prev.querySelectorAll('details')].map(d => d.open);
+    const next = renderTurn(active().turns.at(-1), true, events);
+    next.querySelectorAll('details').forEach((d, i) => d.open = !!opened[i]);
+    prev.replaceWith(next);
+    const pre = next.querySelector('pre');
+    if (pre) pre.scrollTop = pre.scrollHeight;
+    if (follow) scrollEnd();
+  }
+
+  // Keep an unfinished job scoped to its own session. Aborted jobs cannot
+  // append into a newly selected conversation.
+  function stop() {
+    if (!busy) return;
+    const {controller, turn} = busy;
+    busy = null;
+    controller.abort();
+    turn.state = 'stopped';
+    store.save(true);
+    setButton();
+    redrawLast();
+  }
+  async function submit() {
+    closeMenus();
+    if (busy) { stop(); return; }
+    const s = active();
+    if (!input.value.trim() && !s.files.length) return;
+    const text = input.value.trim() || '请分析所选附件。';
+    const turn = {text, files:s.files, model:s.model, steps:[], state:'running'};
+    const request = {text, files:turn.files, model:turn.model, pending:s.pending};
+    s.turns.push(turn);
+    s.pending = null;
+    s.files = [];
+    s.draft = '';
+    const controller = new AbortController();
+    busy = {controller, turn};
+    store.save(true);
+    redraw();
+    input.focus();
+    try {
+      await provider.run(request, event => {
+        if (controller.signal.aborted || active() !== s) return;
+        switch (event.kind) {
+          case 'start': turn.steps.push({...event, done:false}); break;
+          case 'finish': turn.steps.at(-1).done = true; break;
+          case 'code': turn.code = event.value; break;
+          case 'confirm': s.pending = event.plan; turn.state = 'confirm'; break;
+          case 'result': turn.summary = event.summary; turn.state = 'result'; break;
+          case 'answer': turn.body = event.body; turn.state = 'answer'; break;
+        }
+        redrawLast();
+      }, controller.signal);
+    } catch (err) {
+      if (!controller.signal.aborted) {
+        turn.state = 'stopped';
+        toast('本次演示已中断，请重新发送。');
+        console.error(err);
+      }
+    } finally {
+      if (busy?.controller === controller) {
+        busy = null;
+        store.save(true);
+        redrawLast();
+        setButton();
+      }
+    }
+  }
+
+  function switchTo(id) {
+    stop();
+    closeMenus();
+    store.select(id);
+    redraw();
+    input.focus();
+  }
+  function history() {
+    closeMenus();
+    $('search').value = '';
+    listHistory();
+    $('history-modal').showModal();
+    $('search').focus();
+  }
+  function listHistory() {
+    const list = $('sessions');
+    const query = $('search').value.trim().toLowerCase();
+    list.replaceChildren();
+    for (const s of store.sessions) {
+      const turns = [...s.turns, {text:s.draft, files:s.files}];
+      if (!turns.some(t => [t.text, ...t.files.map(f => f.name)].join(' ').toLowerCase().includes(query))) continue;
+      const row = node('div', s === active() ? 'session current' : 'session');
+      const title = turns[0].text.trim() || turns[0].files[0]?.name || '新对话';
+      const go = button('', () => {
+        $('history-modal').close();
+        if (s !== active()) switchTo(s.id);
+      });
+      go.append(node('span','',title), node('small','',new Date(s.updated).toLocaleString('zh-CN') +
+        (s.turns.length ? ' · ' + s.turns.length + ' 轮对话' : ' · 草稿')));
+      row.append(go, tool('删除对话', 'trash', () => {
+        removeId = s.id;
+        $('remove-modal').showModal();
+      }));
+      list.append(row);
+    }
+    if (!list.children.length) list.append(node('p','', query ? '未找到相关对话。' : '暂无历史对话。'));
+  }
+  $('confirm-remove').onclick = () => {
+    const current = active().id === removeId;
+    if (current) stop();
+    store.remove(removeId);
+    $('remove-modal').close();
+    if (current) redraw();
+    listHistory();
+  };
+  $('search').oninput = listHistory;
+  $('new').onclick = () => switchTo();
+  $('history').onclick = history;
+  for (const b of document.querySelectorAll('.dismiss')) b.onclick = () => b.closest('dialog').close();
+  for (const b of document.querySelectorAll('.info')) b.onclick = () => $('about').showModal();
+  for (const id of ['add','model']) $(id).onclick = () => toggleMenu(id);
+  $('pick-cad').onclick = () => openPicker('cad');
+  $('pick-doc').onclick = () => openPicker('docs');
+  $('input-files').oncancel = () => { suggestAnalysis = false; input.focus(); };
+  $('analyze').onclick = () => active().files.length ? setPrompt('请打开并分析所选 CAD 零件的主要特征。') : openPicker('cad', true);
+  $('modify').onclick = () => setPrompt(provider.example);
+  $('macro').onclick = () => setPrompt('请生成一个 SOLIDWORKS VBA 宏，列出当前零件的所有特征。');
+  $('send').onclick = submit;
+  input.oninput = updateDraft;
+  input.onkeydown = e => {
+    if (e.isComposing || e.keyCode === 229) return;
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      if (!busy && !e.repeat) submit();
+    }
+  };
+  document.addEventListener('pointerdown', e => {
+    if (!e.target.closest('.menu,#add,#model')) closeMenus();
+  });
+  document.addEventListener('keydown', e => {
+    if (e.isComposing || e.keyCode === 229 || document.querySelector('dialog[open]')) return;
+    const menu = document.querySelector('.menu:not([hidden])');
+    if (e.key === 'Escape') {
+      if (menu) closeMenus(true);
+      else stop();
+    } else if (menu && ['ArrowDown','ArrowUp','Home','End'].includes(e.key)) {
+      e.preventDefault();
+      const items = [...menu.querySelectorAll('button')];
+      const i = items.indexOf(document.activeElement);
+      const j = e.key === 'Home' ? 0 : e.key === 'End' ? items.length - 1 :
+        (i + (e.key === 'ArrowUp' ? -1 : 1) + items.length) % items.length;
+      items[j].focus();
+    } else if (e.key === 'Tab' && menu) closeMenus(true);
+    else if (e.ctrlKey && !e.altKey && !e.shiftKey) {
+      const shortcut = {o:() => openPicker('cad'), h:history, n:() => switchTo()}[e.key.toLowerCase()];
+      if (shortcut) { e.preventDefault(); shortcut(); }
+    }
+  });
+  window.addEventListener('resize', resizeInput);
+  CadPlatform.start(addFiles, toast);
+  redraw();
+})();
