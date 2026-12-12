@@ -394,3 +394,52 @@ dialog.config[open] { display:flex; flex-direction:column }
   .shortcuts { margin-top:5px }
   .shortcuts button { height:34px }
 }
+
+/* Explicit CAD intent sits outside the chat toolbar. */
+#cad-modes, #cad-modes>div, .cad-title, .job-progress, #job-list button { display:flex; align-items:center }
+#cad-modes { flex:none; justify-content:space-between; padding:6px 18px 2px; gap:4px }
+#cad-modes>div { background:#f0f4f9; border-radius:10px; padding:3px }
+#cad-modes button { height:29px; padding:0 11px; color:#526883; font-size:13px; gap:5px; border-radius:7px }
+#cad-modes [aria-pressed=true] { color:#2057d4; box-shadow:0 1px 4px #172d4e1c; background:white; font-weight:600 }
+#cad-modes svg { width:16px; height:16px }
+#cad-modes #task-history { padding:0 5px }
+#composer.cad-active { border-color:#83a4f3 }
+.cad-card { border:1px solid #d9e3f3; border-radius:14px; background:#fbfdff; padding:14px; margin:10px 0 6px }
+.cad-title { gap:8px; font-size:15px; color:#183458 }
+.cad-title svg { color:#2b63da }
+.cad-title strong { min-width:0; flex:1 }
+.cad-badge { border-radius:6px; padding:4px 8px; background:#eaf1ff; color:#245bcc; font-size:12px; white-space:nowrap }
+.verified .cad-badge { background:#e0f5eb; color:#087658 }
+:is(.failed,.sent,.unknown) .cad-badge { background:#fff1db; color:#935000 }
+.job-message { font-size:13px; line-height:1.65; color:#526782; padding:8px 0 12px }
+.cad-fields { padding:10px 12px; border-radius:9px; background:#eff4fc; display:grid; grid-template-columns:max-content 1fr; font-size:13px; gap:6px 18px; margin-bottom:7px; color:#5a7290 }
+.cad-fields b { font-weight:500; color:#1e3b60; font-variant-numeric:tabular-nums }
+.cad-card summary { font-size:14px; min-height:36px }
+.cad-card details { border-bottom:1px solid var(--line) }
+.cad-card details[open] summary svg { transform:rotate(90deg) }
+.job-checks,.job-steps { color:#486180; font-size:12px; line-height:1.8; padding-bottom:9px; overflow-wrap:anywhere }
+.job-checks .miss { color:#b32c39 }
+.job-code { background:#f1f5fb; padding:9px 12px; margin-bottom:10px; border-radius:7px }
+.job-code button { color:#2057d4; font-size:13px; gap:5px; padding:4px 0 9px }
+.job-code button svg { height:15px; width:15px }
+.job-code pre { overflow:auto; font:13px/1.6 Consolas,monospace; max-height:32vh; user-select:text }
+.cad-card .actions { gap:6px }
+.job-action { font-size:13px; padding:7px 10px }
+.job-progress { gap:9px; font-size:13px; color:#2658b8; padding:8px 0 }
+.job-progress .spinner { display:inline-block }
+#job-list { max-height:55vh; margin:12px 0; overflow:auto }
+#job-list button { width:100%; text-align:left; padding:12px 6px; border-bottom:1px solid var(--line); justify-content:start; white-space:normal; font-size:14px }
+#job-list button svg:first-child { color:var(--accent) }
+#job-list button svg:last-child { margin-left:auto }
+#job-list small { display:block }
+@media(max-width:410px) {
+  #cad-modes { padding-inline:10px }
+  #cad-modes button { padding:0 8px; font-size:12px }
+  .cad-card { padding:10px }
+  .cad-title { font-size:14px; gap:5px }
+  .job-action { padding:7px 8px }
+}
+@media(max-height:560px) {
+  #cad-modes { padding-block:1px }
+  #cad-modes button { height:25px }
+}

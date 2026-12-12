@@ -141,6 +141,24 @@ namespace CadAssistant
             }
         }
 
+        internal async Task<string> AskPlan(Profile profile,string rules,string text,CancellationToken token)
+        {
+            // This profile was freshly decrypted for one planner call. Never save
+            // these overrides or mix general chat history into a CAD request.
+            var options = profile.options;
+            options.system = rules;
+            options.webSearch = false;
+            options.maxTokens = Math.Min(options.maxTokens ?? 2048,2048);
+            var search = new WebSearch(profile,true,_=>{});
+            var result = new StringBuilder();
+            using (var request = ChatProtocol.Request(profile,new[]{new ChatLine {role="user",content=text}},false,search))
+                await ReadReply(request,options.protocol,token,piece=>{
+                    if(result.Length+piece.Length>4096)throw new ChatError("建模计划过长，已停止接收。");
+                    result.Append(piece);
+                },search);
+            return result.ToString();
+        }
+
         private async Task ReadReply(HttpRequestMessage request, string protocol,
             CancellationToken token, Action<string> emit, WebSearch search)
         {

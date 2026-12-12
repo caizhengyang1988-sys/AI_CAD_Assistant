@@ -63,7 +63,7 @@ window.SettingsUI = (() => {
     if (error) p.reject(new Error(error));
     else p.resolve(result);
   });
-  async function request(op, args = {}) {
+  async function request(op, args = {}, tracking) {
     if (!bridge) {
       if (op === 'permission.read') return {fullAccess:false};
       if (op === 'permission.set') return {fullAccess:args.mode === 'full'};
@@ -73,6 +73,7 @@ window.SettingsUI = (() => {
     }
     return new Promise((resolve, reject) => {
       const id = ++counter;
+      tracking?.(id);
       pending.set(id, {resolve, reject});
       try { bridge.postMessage({action:'settings',value:JSON.stringify({id, op, ...args})}); }
       catch { pending.delete(id); reject(new Error('无法发送窗口请求。')); }
@@ -211,6 +212,31 @@ window.SettingsUI = (() => {
     } finally { swBusy = false; syncSw(); }
   }
 
+  function connectTask(name,verify) {
+    if(swBusy || $('sw-dialog').open)throw new Error('请先关闭当前连接窗口。');
+    return new Promise(resolve=>{
+      configureDialog({name,resolve,verify});
+      if(verify){
+        $('sw-connect').textContent='连接并核对';
+        $('sw-pending-help').textContent='只回读已派发任务，不运行脚本。';
+      }
+    });
+  }
+  async function linkTask(){
+    if(swBusy)return;
+    const selection=script;
+    swBusy=true;syncSw();
+    feedback('sw','正在连接 SOLIDWORKS…');
+    try {
+      const status=await request('sw.connect');
+      updateStatus(status);
+      if(!status.connected)throw new Error('请检查 SOLIDWORKS。');
+      if(script!==selection || !$('sw-dialog').open)return;
+      script=null;$('sw-dialog').close();
+      selection.resolve(true);
+    } catch(e){feedback('sw',e.message,'error');}
+    finally{swBusy=false;syncSw();}
+  }
   function start(toast) {
     notify = toast;
     $('sw-status').onclick = () => {
@@ -220,11 +246,12 @@ window.SettingsUI = (() => {
     $('script-dismiss').onclick = () => $('script-result').hidden = true;
     $('sw-dialog').onclose = () => {
       if (!script) return;
+      if(script.resolve){script.resolve(false);script=null;return;}
       const ticket = script.ticket;
       script = null;
       request('sw.cancel',{ticket}).catch(() => {});
     };
-    $('sw-connect').onclick = () => script ? runScript(true) : swAction(online ? 'disconnect' : 'connect');
+    $('sw-connect').onclick = () => script?.resolve ? linkTask() : script ? runScript(true) : swAction(online ? 'disconnect' : 'connect');
     $('sw-browse').onclick = () => swAction('pick');
     $('sw-save').onclick = () => swAction('save');
     $('sw-run').onclick = () => swAction('run');
@@ -236,5 +263,5 @@ window.SettingsUI = (() => {
       feedback('sw');
     };
   }
-  return {request, start, permission, runScript};
+  return {request, start, permission, runScript, connectTask};
 })();

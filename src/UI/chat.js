@@ -44,7 +44,7 @@ window.ChatTransport = (() => {
     let size = text.length;
     for (let i = turns.length - 1; i >= 0 && lines.length < 65; i--) {
       const t = turns[i];
-      if (t.state !== 'answer' || !t.body || t.contextId !== profile.contextId || t.profileId !== profile.id) continue;
+      if (t.cad || t.state !== 'answer' || !t.body || t.contextId !== profile.contextId || t.profileId !== profile.id) continue;
       size += t.text.length + t.body.length;
       if (size > 140000) break;
       lines.unshift({role:'user', content:t.text},{role:'assistant',content:t.body});

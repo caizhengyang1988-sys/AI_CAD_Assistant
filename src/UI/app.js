@@ -38,6 +38,8 @@
     b.classList.toggle('busy', !!busy);
     b.replaceChildren(icon(busy ? 'stop' : 'send'));
     input.placeholder = active().files.length ? '输入消息，仅发送文字' : '输入消息，Enter 发送，Shift + Enter 换行';
+    for(const id of ['new','history','cad-example','try-chat'])$(id).disabled=!!busy?.turn.cad;
+    CadUI.sync(!!busy);
   }
   function showFiles() {
     const files = active().files;
@@ -142,6 +144,7 @@
     for (const t of active().turns) {
       rows.push('用户', t.text, ...t.files.map(f => '本地附件 · ' + f.name), '', t.model);
       if (!t.profileId) rows.push('旧版演示');
+      if (t.job) rows.push(t.job.name+' '+t.job.size, t.job.message, ...(t.job.checks||[]),t.job.code);
       if (t.code) rows.push(t.code);
       if (t.body) rows.push(t.body);
       if (t.summary) rows.push(t.summary);
@@ -198,12 +201,38 @@
   function stop() {
     if (!busy) return;
     const {controller, turn} = busy;
+    if(turn.cad){controller.abort();return;}
     busy = null;
     controller.abort();
     turn.state = 'stopped';
     store.save(true);
     setButton();
     redrawLast();
+  }
+  async function taskAction(turn,op,p) {
+    if(busy)return;
+    const session=active(), controller=new AbortController();
+    turn.state='running';
+    busy={turn,controller};
+    function paint() {
+      if(active()!==session)return;
+      const i=session.turns.indexOf(turn);
+      if(i<0)return;
+      const prev=log.children[i];
+      if(!prev)return;
+      const follow=viewport.scrollHeight-viewport.scrollTop-viewport.clientHeight<90;
+      prev.replaceWith(renderTurn(turn,i===session.turns.length-1,events));
+      if(follow)scrollEnd();
+      setButton();
+    }
+    try {await CadUI.work(turn,op,p,controller.signal,paint);}
+    finally {
+      busy=null;turn.state='answer';
+      for(const s of store.sessions)for(const t of s.turns)
+        if(turn.job && t.job?.id===turn.job.id)t.job=turn.job;
+      store.save(active()===session);
+      paint();setButton();
+    }
   }
   async function submit() {
     closeMenus();
@@ -212,10 +241,23 @@
     const text = input.value.trim();
     if (!text) return;
     const p = Models.get(s.model);
+    if(CadUI.mode()!=='chat'){
+      if(s.files.length){toast('新建零件仅接收文字，请先移除附件');return;}
+      const turn={text,files:[],cad:CadUI.mode(),profileId:p.id,model:p.options.name,state:'running'};
+      if(s.revising) {
+        const old=s.turns.find(t=>t.job?.id===s.revising)?.job;
+        if(old)turn.previous={name:old.name,size:old.size,sketch:old.sketch,depth:old.depth};
+        delete s.revising;
+      }
+      s.turns.push(turn);s.draft='';
+      store.save(true);redraw();
+      return taskAction(turn,'plan',p);
+    }
     if (p.unavailable || !p.options.modelId || (!p.hasKey && /^https?:\/\/api\.deepseek\.com([/:]|$)/i.test(p.endpoint))) {
       Models.edit(p.id);
       return;
     }
+    delete s.revising;
     const request = ChatTransport.conversation(p, s.turns, text);
     const turn = {text, files:s.files, model:p.options.name, profileId:p.id, contextId:p.contextId,
       body:'', state:'running'};
@@ -275,13 +317,16 @@
   }
 
   function switchTo(id) {
+    if(busy?.turn.cad){toast('建模任务进行中，请先停止或等待结果');return;}
     stop();
     closeMenus();
     store.select(id);
+    CadUI.select('chat');
     redraw();
     input.focus();
   }
   function history() {
+    if(busy?.turn.cad)return;
     closeMenus();
     $('search').value = '';
     listHistory();
@@ -337,8 +382,7 @@
   $('pick-doc').onclick = () => openPicker('docs');
   $('input-files').oncancel = () => input.focus();
   $('configure-current').onclick = events.configure;
-  $('try-chat').onclick = () => setPrompt('你好，请用一句话介绍一下自己。');
-  $('ask').onclick = () => setPrompt('能举个例子解释一下大模型的上下文窗口吗？');
+  $('try-chat').onclick = () => {CadUI.select('chat');setPrompt('你好，请用一句话介绍一下自己。');};
   $('send').onclick = submit;
   input.oninput = updateDraft;
   input.onkeydown = e => {
@@ -377,6 +421,28 @@
   });
   window.addEventListener('resize', resizeInput);
   $('app').inert = true;
+  CadUI.start({button:setButton,copy:events.copy,toast,prompt:setPrompt,action:taskAction,
+    edit:(t,run=false)=>{
+      if(input.value.trim())return toast('请先保留或清空草稿');
+      const j=t.job;
+      active().revising=j?.id;
+      CadUI.select(run?'build':'preview');
+      const canonical=j && ('新建一个'+j.name+'，尺寸为 '+j.size+'。');
+      setPrompt((run || t.cad==='record') && j ? canonical : t.text);
+      if(run)toast('请核对尺寸，发送后将按当前权限新建零件');
+      else input.select();
+    },
+    restore:job=>{
+      if(busy)return;
+      const s=active();
+      const old=s.turns.find(t=>t.job?.id===job.id);
+      if(old)old.job=job;
+      else s.turns.push({text:'查看任务 · '+job.name+' '+job.size,files:[],model:job.model,profileId:s.model,
+        state:'answer',cad:'record',job});
+      store.save(true);redraw();
+      if(old)log.children[s.turns.indexOf(old)].scrollIntoView({block:'start'});
+    }
+  });
   SettingsUI.start(toast);
   CadPlatform.start(addFiles, toast);
   Promise.all([SettingsUI.permission(), Models.start(SettingsUI.request, toast, updateCatalog)]).then(() => {

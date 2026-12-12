@@ -188,6 +188,13 @@ internal sealed class ChatFixture : IDisposable
         await web.ExecuteScriptAsync("byId('permission').click();byId('permission-confirm').click()");
         await Until("!byId('permission').classList.contains('full') && !byId('permission').disabled", "Cannot restore confirmation.");
         Console.WriteLine("PASS Native execution permission menu: default, full and restore");
+        await web.ExecuteScriptAsync("byId('cad-example').click();byId('send').click()");
+        await Until("document.querySelector('.job-code pre')?.textContent.includes('FeatureExtrusion3(') && " +
+            "!byId('new').disabled && !byId('sw-dialog').open", "Local CAD preview failed.");
+        await web.ExecuteScriptAsync("byId('task-history').click()");
+        await Until("byId('job-list').querySelectorAll('button').length===1","Encrypted CAD ledger did not reload.");
+        await web.ExecuteScriptAsync("byId('jobs').close();byId('new').click()");
+        Console.WriteLine("PASS native CAD preview, SQLite and DPAPI restore");
         await web.ExecuteScriptAsync("byId('model').click();document.querySelector('.configure').click()");
         await Until("byId('api-web-search').checked && Array.from(document.querySelectorAll('#brand-choices img')).filter(i=>i.naturalWidth>0).length===6",
             "Default search switch or embedded icons missing.");

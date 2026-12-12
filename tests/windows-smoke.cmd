@@ -2,6 +2,7 @@
 setlocal
 cd /d "%~dp0.."
 if not exist artifacts\win-x64\AI_CAD_Assistant.exe exit /b 1
+dotnet run --project tests\Harness --configuration Release -- --fixtures artifacts\harness || exit /b 1
 if not exist artifacts\test mkdir artifacts\test
 xcopy /E /Y /I artifacts\win-x64 artifacts\test >nul || exit /b 1
 cd artifacts\test

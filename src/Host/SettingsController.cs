@@ -19,10 +19,14 @@ namespace CadAssistant
             public string mode { get; set; }
             public string ticket { get; set; }
             public bool unload { get; set; }
+            public string text { get; set; }
+            public string contextId { get; set; }
+            public int cancelId { get; set; }
         }
 
         private readonly JavaScriptSerializer json = new JavaScriptSerializer();
         private readonly Form owner;
+        private readonly CadTasks tasks;
         private readonly Action<string, object> reply;
         private readonly SettingsStore settings;
         private readonly SolidWorksBridge sw = new SolidWorksBridge();
@@ -38,6 +42,7 @@ namespace CadAssistant
             reply = send;
             settings = new SettingsStore(root);
             policy = ExecutionPolicy.Read(settings);
+            tasks = new CadTasks(root,settings,sw,new CadDialogs(owner,sw),reply,Permissions);
             watch.Tick += async (_, __) =>
             {
                 if (busy || !sw.Online) return;
@@ -66,6 +71,12 @@ namespace CadAssistant
             catch { return; }
             if (request == null || disposed) return;
             int id = request.id;
+            if (request.op == "cad.cancel")
+            {
+                tasks.Cancel(request.cancelId);
+                reply("settings", new { id, result = true });
+                return;
+            }
             if (busy)
             {
                 reply("settings", new { id, error = "正在处理上一项操作，请稍后重试。" });
@@ -87,6 +98,21 @@ namespace CadAssistant
         }
 
         private async Task<object> Process(Request r)
+        {
+            if (r.op != null && r.op.StartsWith("cad.",StringComparison.Ordinal))
+                return await tasks.Handle(r.id,r.op,r.ticket,r.model,r.contextId,r.text,r.mode);
+            if (r.op == "sw.script" || r.op == "sw.resume" || r.op == "sw.run")
+            {
+                using (tasks.Acquire())
+                {
+                    tasks.RequireClear();
+                    return await ProcessSettings(r);
+                }
+            }
+            return await ProcessSettings(r);
+        }
+
+        private async Task<object> ProcessSettings(Request r)
         {
             switch (r.op)
             {
@@ -160,7 +186,7 @@ namespace CadAssistant
             }
         }
 
-        private bool Authorize(string path, string entry, int pid)
+        private ExecutionPolicy Permissions()
         {
             // A second window can revoke full access, but cannot grant it here.
             if (policy.fullAccess && !ExecutionPolicy.Read(settings).fullAccess)
@@ -168,7 +194,12 @@ namespace CadAssistant
                 policy = new ExecutionPolicy();
                 reply("permission", policy);
             }
-            return policy.Authorize(() => MessageBox.Show(owner,
+            return policy;
+        }
+
+        private bool Authorize(string path, string entry, int pid)
+        {
+            return Permissions().Authorize(() => MessageBox.Show(owner,
                 "将在 SOLIDWORKS 进程 " + pid + " 中运行以下脚本。\n\n" +
                 path + "\n入口  " + entry + "\n\n" +
                 "脚本可修改文档和本地文件。请核对目标进程，只运行已审查并信任的脚本。是否继续？",
@@ -186,6 +217,7 @@ namespace CadAssistant
         {
             disposed = true;
             watch.Dispose();
+            tasks.Dispose();
             sw.Dispose();
         }
     }

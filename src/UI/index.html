@@ -15,6 +15,7 @@
   <script defer src="render.js"></script>
   <script defer src="models.js"></script>
   <script defer src="settings.js"></script>
+  <script defer src="cad.js"></script>
   <script defer src="app.js"></script>
 </head>
 <body>
@@ -73,12 +74,12 @@
     <section id="welcome">
       <img src="brand.svg" width="65" height="65" alt="" draggable="false">
       <h2>今天想做什么？</h2>
-      <p>运行本地脚本，或选择模型开始对话</p>
+      <p>用文字描述零件，生成并核验建模脚本</p>
       <div class="shortcuts">
         <button id="run-script" aria-haspopup="dialog"><svg><use href="#i-play"/></svg>运行SOLIDWORKS脚本<svg><use href="#i-next"/></svg></button>
         <button id="configure-current"><svg><use href="#i-wrench"/></svg>配置当前模型<svg><use href="#i-next"/></svg></button>
         <button id="try-chat"><svg><use href="#i-compose"/></svg>试着打个招呼<svg><use href="#i-next"/></svg></button>
-        <button id="ask"><svg><use href="#i-code"/></svg>解释一个技术概念<svg><use href="#i-next"/></svg></button>
+        <button id="cad-example"><svg><use href="#i-cube"/></svg>试建 10 mm 正方体<svg><use href="#i-next"/></svg></button>
       </div>
     </section>
     <section id="messages" role="log" aria-label="对话记录" aria-live="polite" hidden></section>
@@ -88,6 +89,14 @@
     <div><strong id="script-summary"></strong><small id="script-detail"></small></div>
     <button class="icon-btn" id="script-dismiss" aria-label="关闭运行结果"><svg><use href="#i-x"/></svg></button>
   </aside>
+  <div id="cad-modes" role="group" aria-label="消息用途">
+    <div>
+      <button data-mode="chat" aria-pressed="true">对话</button>
+      <button data-mode="preview" aria-pressed="false" title="只生成脚本，不执行">仅生成</button>
+      <button data-mode="build" aria-pressed="false" title="新建零件，按当前权限执行">建模运行</button>
+    </div>
+    <button id="task-history" aria-haspopup="dialog"><svg><use href="#i-history"/></svg>任务记录</button>
+  </div>
   <section id="composer" aria-label="输入消息">
     <small id="local-files" hidden>附件仅保留在本机，模型只接收文字</small><div id="files" hidden></div>
     <textarea id="prompt" rows="2" maxlength="16000" aria-label="消息" placeholder="输入消息，Enter 发送，Shift + Enter 换行" spellcheck="false"></textarea>
@@ -255,9 +264,16 @@
   <div id="sessions"></div>
   <small>仅保存在此设备上，最多保留 30 个对话。</small>
 </dialog>
+<dialog id="jobs" aria-labelledby="jobs-heading">
+  <div class="dialog-title"><h3 id="jobs-heading">建模任务</h3><button class="icon-btn dismiss" aria-label="关闭任务记录"><svg><use href="#i-x"/></svg></button></div>
+  <div id="job-list"></div>
+  <small>本机最近 30 项。打开记录只查看，不会重新执行。</small>
+</dialog>
 <dialog id="about" aria-labelledby="about-heading">
   <div class="dialog-title"><h3 id="about-heading">使用说明</h3><button class="icon-btn dismiss" aria-label="关闭说明"><svg><use href="#i-x"/></svg></button></div>
-  <p>发送时，当前文字及此对话中同一模型配置下最近的完整问答会发往已选服务。模型之间不共享上下文。对话不会调用 SOLIDWORKS 或执行宏。</p>
+  <p>发送时，当前文字及此对话中同一模型配置下最近的完整问答会发往已选服务。模型之间不共享上下文。普通对话不会执行宏。</p>
+  <p>“仅生成”只预览。“建模运行”按当前权限新建一个未保存零件。支持正方体、长方体和圆柱体。明确写出尺寸和单位。任务只发送本次要求和建模规则，不联网搜索。默认模型未配置密钥时使用本地规则。</p>
+  <p>任务记录单独加密保存。若结果不明，请先在任务记录中核对，避免重复创建。</p>
   <p>联网开关按模型保存。开启时，服务可根据问题搜索公开网页，可能产生额外费用。点击回复下的来源可复制网址。</p>
   <p>左下角配置 SOLIDWORKS 连接与 VBA，右下角管理执行权限。完全访问会跳过执行确认，请仅运行可信脚本。</p>
   <p>点击首页或加号菜单中的“运行SOLIDWORKS脚本”，选择 .swb 或 .swp。未连接时按提示连接。运行包的 examples 文件夹中有 10 mm 正方体示例。</p>

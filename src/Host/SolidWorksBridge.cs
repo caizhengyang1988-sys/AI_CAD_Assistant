@@ -10,7 +10,7 @@ namespace CadAssistant
 {
     // All COM calls, including release, stay on one STA away from the UI thread.
     // A connection retains the same application object until explicit disconnect.
-    internal sealed class SolidWorksBridge : IDisposable
+    internal sealed partial class SolidWorksBridge : IDisposable
     {
         private readonly BlockingCollection<Action> queue = new BlockingCollection<Action>();
         private readonly Func<object> attach;
@@ -28,7 +28,9 @@ namespace CadAssistant
                 try { foreach (var job in queue.GetConsumingEnumerable()) job(); }
                 finally { Release(); }
             }) { IsBackground = true, Name = "SOLIDWORKS COM" };
+#if NETFRAMEWORK
             thread.SetApartmentState(ApartmentState.STA);
+#endif
             thread.Start();
         }
 

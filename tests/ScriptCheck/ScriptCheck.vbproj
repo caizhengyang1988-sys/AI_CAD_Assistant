@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <StartupObject>ScriptCheck.Program</StartupObject>
+    <RootNamespace>ScriptCheck</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup><Compile Include="../../artifacts/harness/Generated.vb"/></ItemGroup>
+</Project>

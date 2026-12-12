@@ -1,17 +1,29 @@
 # AI 建模助手 · AI_CAD_Assistant
 
-**Windows x64 · v0.5.0 · 运行 SOLIDWORKS 脚本与联网对话**
+**Windows x64 · v0.6.0 · 自然语言建模测试版**
 
 [下载 Windows 运行包](https://github.com/caizhengyang1988-sys/AI_CAD_Assistant/raw/refs/heads/main/dist/AI_CAD_Assistant-win-x64.zip) · [校验值](dist/SHA256SUMS) · [源码](src/) · [自动化测试](tests/)
 
-独立的 Windows 桌面助手。配置模型后，可直接在主界面发送文字、接收流式回复、追问、停止生成和重试。模型可按需检索公开网页，回答下方会显示服务返回的来源。聊天不会连接 SOLIDWORKS、读取 CAD 文件或执行回复中的代码。左下角配置 SOLIDWORKS 连接与 VBA，右下角管理执行权限。点击首页或加号菜单中的 **运行SOLIDWORKS脚本** 可在本机选择文件并运行。
+支持根据文字要求新建正方体、长方体和圆柱体，自动生成可审阅的 SWBasic 脚本，并按权限发往 SOLIDWORKS。配置模型后，可直接在主界面发送文字、接收流式回复、追问、停止生成和重试。模型可按需检索公开网页，回答下方会显示服务返回的来源。聊天不会连接 SOLIDWORKS、读取 CAD 文件或执行回复中的代码。左下角配置 SOLIDWORKS 连接与 VBA，右下角管理执行权限。点击首页或加号菜单中的 **运行SOLIDWORKS脚本** 可在本机选择文件并运行。
 
 <p>
   <img src="docs/home.png" width="43%" alt="助手首页">
-  <img src="docs/chat.png" width="43%" alt="两轮文字对话的示例排版">
+  <img src="docs/harness.png" width="43%" alt="本地生成的 10 mm 正方体任务卡">
 </p>
 
-上图的问答内容来自界面测试样例。Windows 程序按所选配置调用模型服务，未配置时不会生成模拟回复。
+上图是离线预览。已配置的模型负责提取结构化计划，本地规则交叉校验形状、尺寸、单位及意图，模板生成固定操作。默认 DeepSeek 未设密钥时可用本地规则试建。自动化测试使用模拟模型服务与 COM 对象，仍需在真实 SOLIDWORKS 上联调。
+
+## 两分钟试用
+
+1. 点首页 **试建 10 mm 正方体**，按 Enter。“仅生成”可查看、复制和导出脚本，无需启动 SOLIDWORKS。
+2. 首次测试保留 **执行前确认**。启动 SOLIDWORKS 并设好默认空白零件模板。点任务卡的 **准备运行**，核对尺寸后发送。也可直接选择 **建模运行**，输入“新建直径 10 mm、高 20 mm 的圆柱体”。
+3. 按提示连接。默认显示原生确认窗口，完全访问时直接派发。只创建未保存零件。核对任务卡的特征、实测值与偏差。意外中断时从 **任务记录** 只读核对，不重复派发。
+
+[使用与实机验收指南](docs/Harness-Guide.md) 随 ZIP 提供。仅生成的任务、普通聊天和附件不会执行。建模请求只提交本次要求和专用规则，不携带聊天记录，不启用联网搜索。任务详情在本机 SQLite 中用 DPAPI 加密，页面会缓存任务卡。删除对话不会删除独立的派发记录。
+
+### Harness 选型与开发验证
+
+按 A–C 方案采用可替换的 C# 规划器。已在隔离目录测试 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 0.2.2-rc.5 的 sdk 和 sdk-minimal 进程初始化与关闭。两个配置均响应 JSON-RPC。精简配置仍注册文件系统、终端和子进程相关组件，当前未验证 Windows 受限配置及密钥隔离。因此本版不启动 DSH，不向其发送密钥或任务。内置资料与可独立启动的只读 MCP 工具共用一份规则。通过原来的模型设置支持多种 API 协议。失败修订最多三轮。几何规则冻结在本地，模型不能更改用户权限、提供宏路径或绕过检查。
 
 ## 运行
 
@@ -40,7 +52,7 @@
 
 - `.swb` 为 SWBasic 文本脚本。请使用无参数 `Sub main()` 和后期绑定。助手在独立临时目录中使用副本，以避免格式转换时覆盖同名 VBA 工程。脚本的相对文件路径可能随工作目录变化。若有同目录资源依赖，建议使用 `.swp` 工程。
 - `.swp` 是 SOLIDWORKS VBA 宏工程。临时运行不覆盖已保存的宏配置。助手优先选唯一的 `main`，否则选择唯一的无参数入口。多个候选且没有唯一的 `main` 时会弹出选择框。未能枚举入口时，文本脚本尝试默认模块的 `main`，工程文件可在左下角手动指定模块和过程。
-- 运行时只把本机选中的脚本交给 SOLIDWORKS。附件、对话和生成的代码块不能触发运行。取消、连接中断或执行出错时不会自动重跑，先检查目标文档再决定是否重试。
+- 手选入口只运行本机选择的文件。普通聊天中的附件和代码块不能触发运行。独立建模入口仅派发本机校验生成的任务脚本。取消、连接中断或执行出错时不会自动重跑，先检查目标文档再决定是否重试。
 - 如果 SOLIDWORKS 无法加载 `.swb`，请核对 VBA 组件和宏安全策略。也可以在 SOLIDWORKS 中选择 **工具 → 宏 → 新建**，新建 `.swp`，将标准模块里的原始内容完整替换为示例源代码，保存后再用助手选择该工程。更改扩展名无法转换工程格式。
 
 ## 第一次测试 DeepSeek
@@ -182,6 +194,16 @@ End Sub
 
 | 路径 | 作用 |
 | --- | --- |
+| `docs/Harness-Guide.md`、`docs/harness.png` | 建模使用、验收与数据边界，任务卡示例 |
+| `src/UI/cad.js` | 模式选择、任务进度、脚本导出、比较和恢复 |
+| `src/Harness/PartPlan.cs`、`PartPlanner.cs` | 独立尺寸解析与模型计划校验、重试及超时 |
+| `src/Harness/PartScript.cs` | SWBasic 模板、脚本摘要、临时文件保护与步骤索引 |
+| `src/Harness/CadKnowledge.cs` | 本地规则、接口资料和只读 MCP 标准输入输出服务 |
+| `src/Harness/CadTasks.cs`、`TaskLedger.cs` | 编排、授权、互斥、SQLite 派发记录及异常恢复 |
+| `src/Harness/PartBridge.cs`、`PartInspection.cs` | COM 现场指纹、单次派发、特征与解析几何回读 |
+| `src/Host/CadDialogs.cs` | 原生确认窗口、导出和人工结束 |
+| `tests/Harness/`、`tests/ScriptCheck/`、`tests/check_scripts.py` | C# 任务与模拟服务集成、转换后 VB 调用测试。Compat.cs 只在 Linux 测试时替代 Windows 专用组件 |
+| `tests/cad_smoke.py`、`tests/dsh-probe.mjs` | WebView 界面模拟与外部 DSH SDK 兼容性探针 |
 | `dist/AI_CAD_Assistant-win-x64.zip` | 便携运行包，包含 EXE、配置、WebView2 SDK 运行库、原生加载器和第三方许可说明 |
 | `examples/Cube10mm.swb` | 通过草图和拉伸凸台创建边长 10 mm 的立方体，检查体积 |
 | `docs/SOLIDWORKS-Guide.pdf` | 连接设置、运行步骤、结果核验和故障排查图文说明书 |
@@ -246,6 +268,12 @@ python -m playwright install chromium
 python tests/ui_smoke.py
 python tests/markdown_smoke.py
 python tests/settings_smoke.py
+dotnet run --project tests/Harness -- --fixtures artifacts/harness
+python tests/cad_smoke.py
+python tests/check_scripts.py
 ```
 
 如本地已有 Chromium，可以设置环境变量 `CHROMIUM_PATH` 指向它的可执行文件。浏览器交互测试与 Windows 原生窗口测试相互独立。
+
+
+可选 DSH 握手测试需要 Node.js 24.9+，在隔离开发目录安装固定版 @deepseek-ai/dsh@0.2.2-rc.5 后执行 `node tests/dsh-probe.mjs <该包的绝对目录>`。探针仅发 initialize 和 shutdown，不运行用户任务。测试与运行包相互独立。真实 SOLIDWORKS 的成形成功率需单独测量。

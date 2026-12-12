@@ -15,6 +15,7 @@ window.ChatStore = function(models, warn) {
       s.model = resolve(s.model);
       delete s.pending;
       for (const t of s.turns) {
+        if (t.cad) t.progress='';
         if (t.state === 'running') t.state = 'stopped';
       }
     }
