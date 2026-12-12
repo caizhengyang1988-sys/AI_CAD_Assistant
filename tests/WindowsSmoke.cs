@@ -28,7 +28,7 @@ internal class WindowsSmoke
         using (var timer = new Timer { Interval = 200 })
         {
             var web = (WebView2)form.Controls[0];
-            bool passed = false, waiting = false, opened = false;
+            bool passed = false, waiting = false, opened = false, scriptOpened = false;
             int ticks = 0;
             timer.Tick += delegate
             {
@@ -38,6 +38,7 @@ internal class WindowsSmoke
                 var title = new StringBuilder(256);
                 GetWindowText(popup, title, 256);
                 if (waiting && title.ToString() == "\u6253\u5f00") opened = true;
+                if (title.ToString() == "\u8fd0\u884cSOLIDWORKS\u811a\u672c") scriptOpened = true;
                 Console.WriteLine("Dialog: " + title.ToString());
                 PostMessage(popup, 0x0010, IntPtr.Zero, IntPtr.Zero);
             };
@@ -71,6 +72,18 @@ internal class WindowsSmoke
                         throw new Exception("Initial SOLIDWORKS state incorrect.");
                     await web.ExecuteScriptAsync("document.querySelector('#sw-dialog').close()");
                     Console.WriteLine("PASS Connection panel defaults to disconnected");
+                    if (await web.ExecuteScriptAsync("byId('sw-status').getBoundingClientRect().left < byId('permission').getBoundingClientRect().left") != "true")
+                        throw new Exception("Footer order incorrect.");
+                    await web.ExecuteScriptAsync("byId('new').click();byId('run-script').click()");
+                    for (int i = 0; i < 50 && !scriptOpened; i++) await Task.Delay(200);
+                    if (!scriptOpened) throw new Exception("Script picker was not detected.");
+                    for (int i = 0; i < 50; i++)
+                    {
+                        if (await web.ExecuteScriptAsync("!byId('run-script').disabled && !byId('sw-dialog').open && byId('script-result').hidden") == "true") break;
+                        if (i == 49) throw new Exception("Script picker did not cancel cleanly.");
+                        await Task.Delay(100);
+                    }
+                    Console.WriteLine("PASS Footer order and native SOLIDWORKS script picker cancellation");
                     waiting = true;
                     await web.ExecuteScriptAsync("document.querySelector('#add').click();document.querySelector('#pick-cad').click()");
                     for (int i = 0; i < 50 && !opened; i++) await Task.Delay(200);

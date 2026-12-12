@@ -17,6 +17,7 @@ namespace CadAssistant
             public string module { get; set; }
             public string procedure { get; set; }
             public string mode { get; set; }
+            public string ticket { get; set; }
             public bool unload { get; set; }
         }
 
@@ -27,6 +28,7 @@ namespace CadAssistant
         private readonly SolidWorksBridge sw = new SolidWorksBridge();
         private readonly Timer watch = new Timer { Interval = 3000 };
         private ExecutionPolicy policy;
+        private ScriptSelection pending;
         private MacroConfig draft = new MacroConfig();
         private bool busy, disposed;
 
@@ -99,6 +101,23 @@ namespace CadAssistant
                 case "model.list": return settings.Catalog();
                 case "model.save": return settings.SaveModel(r);
                 case "model.clear": settings.ClearModel(r.model); return settings.Catalog();
+                case "sw.script":
+                    pending = null;
+                    var selection = ScriptSelection.Pick(owner);
+                    if (selection == null) return new { ran = false };
+                    await sw.Refresh();
+                    if (sw.Online) return await selection.Run(sw, owner, Authorize);
+                    pending = selection;
+                    return new { connect = true, ticket = selection.Ticket, name = selection.Name };
+                case "sw.resume":
+                    if (pending == null || pending.Ticket != r.ticket)
+                        throw new InvalidOperationException("本次脚本选择已失效，请重新选择文件。");
+                    var script = pending;
+                    pending = null;
+                    return await script.Run(sw, owner, Authorize);
+                case "sw.cancel":
+                    if (pending != null && pending.Ticket == r.ticket) pending = null;
+                    return null;
                 case "sw.read":
                     draft = settings.Macro();
                     return new { config = draft, status = await sw.Refresh() };
@@ -135,23 +154,26 @@ namespace CadAssistant
                     if (!sw.Online) throw new InvalidOperationException("请先连接 SOLIDWORKS。");
                     saved.Validate();
                     int pid = sw.Pid;
-                    // A second window can revoke the saved setting, but it cannot
-                    // silently elevate this window while it displays confirm mode.
-                    if (policy.fullAccess && !ExecutionPolicy.Read(settings).fullAccess)
-                    {
-                        policy = new ExecutionPolicy();
-                        reply("permission", policy);
-                    }
-                    bool authorized = policy.Authorize(() => MessageBox.Show(owner,
-                        "即将在 SOLIDWORKS 进程 " + pid + " 中运行以下 VBA 宏。\n\n" +
-                        saved.path + "\n" + saved.module + "." + saved.procedure + "\n\n" +
-                        "宏可修改当前文档和本地文件。请核对活动文档，仅运行已审查并信任的宏。是否继续？",
-                        "确认运行 SOLIDWORKS 宏", MessageBoxButtons.YesNo, MessageBoxIcon.Warning,
-                        MessageBoxDefaultButton.Button2) == DialogResult.Yes);
-                    if (!authorized) return new { ran = false };
+                    if (!Authorize(saved.path, saved.module + "." + saved.procedure,pid)) return new { ran = false };
                     return await sw.RunConfirmed(saved, pid);
                 default: throw new InvalidOperationException("不支持的设置操作。");
             }
+        }
+
+        private bool Authorize(string path, string entry, int pid)
+        {
+            // A second window can revoke full access, but cannot grant it here.
+            if (policy.fullAccess && !ExecutionPolicy.Read(settings).fullAccess)
+            {
+                policy = new ExecutionPolicy();
+                reply("permission", policy);
+            }
+            return policy.Authorize(() => MessageBox.Show(owner,
+                "将在 SOLIDWORKS 进程 " + pid + " 中运行以下脚本。\n\n" +
+                path + "\n入口  " + entry + "\n\n" +
+                "脚本可修改文档和本地文件。请核对目标进程，只运行已审查并信任的脚本。是否继续？",
+                "确认运行 SOLIDWORKS 脚本", MessageBoxButtons.YesNo, MessageBoxIcon.Warning,
+                MessageBoxDefaultButton.Button2) == DialogResult.Yes);
         }
 
         private MacroConfig WithEntry(Request r) => new MacroConfig

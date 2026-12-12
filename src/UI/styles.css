@@ -329,12 +329,12 @@ dialog.config[open] { display:flex; flex-direction:column }
 }
 
 /* Execution mode and connection are independent controls. */
-.footer-right { display:flex; align-items:center; gap:7px }
+.footer-left { display:flex; align-items:center; gap:7px }
 #permission { gap:5px }
 #permission svg:last-child { width:13px; height:13px }
 #permission[aria-expanded=true] { background:#f0f5ff; color:var(--accent) }
 #permission.full,#permission-full[aria-checked=true],#sw-policy.full { color:#9a4a0d; background:#fff3e3 }
-#permission-menu { width:min(338px,calc(100% - 22px)); left:13px; bottom:39px }
+#permission-menu { width:min(338px,calc(100% - 22px)); right:13px; bottom:39px }
 #permission-menu button { font-size:14px; padding:11px; gap:10px; align-items:flex-start }
 #permission-menu button span { flex:1; font-weight:600 }
 #permission-menu small { line-height:1.55; font-weight:400; color:#5c6c86 }
@@ -368,8 +368,29 @@ dialog.config[open] { display:flex; flex-direction:column }
 @media(max-width:454px) {
   #brand-choices { grid-template-columns:repeat(3,minmax(0,1fr)) }
   #icon-choices { gap:2px }
-  #permission-menu { bottom:33px; left:9px }
-  .footer-right { gap:0 }
+  #permission-menu { bottom:33px; right:9px }
+  .footer-left { gap:0 }
   footer { padding-inline:8px }
   footer button { padding:0 3px; font-size:12px }
+}
+
+/* The local script action stays separate from attachments and chat history. */
+#run-script { color:#204fbb; font-weight:600 }
+#script-result,#sw-pending { display:flex; align-items:flex-start; gap:10px; padding:12px; color:#2552aa; background:#eff5ff; border-radius:12px; font-size:14px }
+#script-result { flex:none; margin:6px 18px; padding-right:6px; max-height:26vh; overflow:auto }
+#script-result>svg,#sw-pending>svg { margin-top:1px }
+#script-result>div,#sw-pending>div { flex:1; min-width:0; overflow-wrap:anywhere; user-select:text }
+#script-result small,#sw-pending small { display:block; margin-top:3px; color:#526783 }
+#script-result.success { background:#eaf8f2; color:#087755 }
+#script-result.error { background:#fff1ee; color:#a7392a }
+#script-dismiss { width:28px; height:28px; margin-top:-3px }
+#script-dismiss svg { width:16px }
+#sw-pending { margin-bottom:14px }
+#sw-dialog.waiting .sw-row { flex-wrap:wrap }
+#sw-dialog.waiting .sw-row button { margin-left:auto }
+#sw-dialog.waiting .config-actions { padding-block:10px }
+@media(max-height:535px) {
+  #welcome h2 { margin-top:4px; font-size:19px }
+  .shortcuts { margin-top:5px }
+  .shortcuts button { height:34px }
 }

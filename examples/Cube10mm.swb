@@ -1,0 +1,62 @@
+' AI CAD Assistant - 10 mm cube. Creates a NEW unsaved part only.
+' SOLIDWORKS API lengths are in metres. Use a blank default part template.
+Sub main()
+    On Error GoTo Failed
+    Dim swApp As Object, model As Object, plane As Object
+    Dim sketches As Object, boss As Object, massProps As Object
+    Dim templatePath As String, stage As String
+    Dim segments As Variant, side As Double
+    side = 0.01
+
+    stage = "Read default part template"
+    Set swApp = Application.SldWorks
+    templatePath = swApp.GetUserPreferenceStringValue(8) ' swDefaultTemplatePart
+    If Len(Trim(templatePath)) = 0 Then
+        MsgBox "Select a default part template in System Options > Default Templates."
+        Exit Sub
+    End If
+
+    stage = "Create a new part from " & templatePath
+    Set model = swApp.NewDocument(templatePath, 0, 0, 0)
+    If model Is Nothing Then GoTo Failed
+
+    ' Locate the first reference plane without relying on its translated name.
+    stage = "Select the first reference plane"
+    Set plane = model.FirstFeature
+    Do While Not plane Is Nothing
+        If plane.GetTypeName2 = "RefPlane" Then Exit Do
+        Set plane = plane.GetNextFeature
+    Loop
+    If plane Is Nothing Then GoTo Failed
+    model.ClearSelection2 True
+    If Not plane.Select2(False, 0) Then GoTo Failed
+
+    stage = "Sketch a 10 x 10 mm square"
+    Set sketches = model.SketchManager
+    sketches.InsertSketch True
+    If sketches.ActiveSketch Is Nothing Then GoTo Failed
+    segments = sketches.CreateCornerRectangle(0, 0, 0, side, side, 0)
+    If Not IsArray(segments) Then GoTo Failed
+
+    ' Extrude the active sketch. Blind end condition = 0, no draft.
+    stage = "Extrude the active sketch by 10 mm"
+    model.ClearSelection2 True
+    Set boss = model.FeatureManager.FeatureExtrusion3(True, False, False, 0, 0, side, 0, _
+        False, False, False, False, 0, 0, False, False, False, False, _
+        True, True, True, 0, 0, False)
+    If boss Is Nothing Then GoTo Failed
+
+    stage = "Rebuild and verify volume"
+    model.ClearSelection2 True
+    model.EditRebuild3
+    model.ShowNamedView2 "*Isometric", 7
+    model.ViewZoomtofit2
+    Set massProps = model.Extension.CreateMassProperty
+    If massProps Is Nothing Then GoTo Failed
+    If Abs(massProps.Volume - side * side * side) > 0.0000000001 Then
+        MsgBox "Unexpected volume. Check that the default part template is blank."
+    End If
+    Exit Sub
+Failed:
+    MsgBox "Cube10mm - " & stage & vbCrLf & Err.Description
+End Sub

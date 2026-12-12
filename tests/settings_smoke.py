@@ -16,8 +16,14 @@ let profiles = ['ds-flash','ds-pro'].map(makeDefault);
 window.chatRequests = [];
 window.cancelled = [];
 let saved = {path:'',module:'Module1',procedure:'main',unload:true};
-const status = {connected:false,pid:345,revision:'31.5.0'};
+const status = window.fixtureStatus = {connected:false,pid:345,revision:'31.5.0'};
 window.events = [];
+window.scriptRuns = 0;
+window.connectionFails = false;
+const success = () => {
+  scriptRuns++;
+  return {ran:true,name:'Cube10mm.swb',entry:'Module1.main',pid:345};
+};
 let permission = {fullAccess:false};
 window.receive = (type, value) => listeners.forEach(cb => cb({data:structuredClone({type,value})}));
 window.chrome.webview = {
@@ -53,7 +59,15 @@ window.chrome.webview = {
       case 'permission.read':result=permission;break;
       case 'permission.set':result=permission={fullAccess:req.mode==='full'};break;
       case 'sw.read':result={config:saved,status}; break;
-      case 'sw.connect':status.connected=true;result=status; break;
+      case 'sw.connect':
+        if (connectionFails) {error='未连接到 SOLIDWORKS。';break;}
+        status.connected=true;result=status; break;
+      case 'sw.script': result=status.connected ? success() :
+        {connect:true,ticket:'selected-once',name:'Cube10mm.swb'};break;
+      case 'sw.resume':
+        if (req.ticket!=='selected-once'||!status.connected||req.path) throw Error('Ticket mismatch');
+        result=success();break;
+      case 'sw.cancel':result=null;break;
       case 'sw.disconnect':status.connected=false;result=status; break;
       case 'sw.pick':result={...saved,path:'C:/Macros/Fixture.swp'}; break;
       case 'sw.entries':result=['Feature.Edit','TestModule.main']; break;
@@ -81,8 +95,19 @@ def verify(browser, width=548, height=815):
             page.mouse.move(5, 5)
             page.screenshot(path=str(Path(os.environ['CAPTURE_DIR']) / (str(width) + name + '.png')))
 
+    assert el('#sw-status').bounding_box()['x'] < el('#permission').bounding_box()['x']
     expect(el('#sw-label')).to_have_text('未连接SOLIDWORKS')
     expect(el('#permission-label')).to_have_text('执行前确认')
+    el('#run-script').click()
+    expect(el('#sw-dialog')).to_be_visible()
+    expect(el('#sw-pending-name')).to_have_text('Cube10mm.swb')
+    expect(el('#sw-saved')).to_be_hidden()
+    expect(el('#sw-connect')).to_have_text('连接并继续')
+    shot('pending')
+    el('#sw-close').click()
+    page.evaluate("new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done())))")
+    assert page.evaluate("events.includes('sw.cancel')")
+    assert page.evaluate("scriptRuns===0 && !events.includes('sw.resume')")
     el('#permission').click()
     expect(el('#permission-menu button')).to_have_count(2)
     page.keyboard.press('ArrowDown')
@@ -216,6 +241,34 @@ def verify(browser, width=548, height=815):
     expect(el('#sw-run')).to_be_disabled()
     expect(el('#sw-label')).to_have_text('未连接SOLIDWORKS')
     assert page.evaluate("document.querySelector('#sw-dialog').scrollWidth <= document.querySelector('#sw-dialog').clientWidth")
+    page.keyboard.press('Escape')
+    page.evaluate("window.fixtureStatus.connected=false;connectionFails=true")
+    el('#add').click()
+    el('#pick-script').click()
+    el('#sw-connect').click()
+    expect(el('#sw-feedback')).to_contain_text('未连接')
+    assert page.evaluate("scriptRuns===0")
+    page.evaluate("connectionFails=false")
+    el('#sw-connect').click()
+    expect(el('#sw-dialog')).to_be_hidden()
+    expect(el('#script-result')).to_contain_text('Cube10mm.swb')
+    assert page.evaluate("scriptRuns===1 && events.filter(x=>x==='sw.resume').length===1")
+    el('#script-dismiss').click()
+    el('#run-script').click()
+    expect(el('#script-detail')).to_contain_text('Module1.main')
+    assert page.evaluate("scriptRuns===2 && events.filter(x=>x==='sw.resume').length===1")
+    el('#sw-status').click()
+    expect(el('#sw-file')).to_have_value('C:/Macros/Fixture.swp')
+    el('#sw-connect').click()
+    page.keyboard.press('Escape')
+    el('#permission').click()
+    el('#permission-full').click()
+    el('#run-script').click()
+    expect(el('#sw-connect')).to_have_text('连接并运行')
+    el('#sw-close').click()
+    assert page.evaluate("scriptRuns===2 && chatRequests.length===0")
+    assert not page.evaluate("JSON.stringify(localStorage).includes('Cube10mm.swb')")
+    print('PASS',width,'quick scripts, cancel, connect retry, resume once, direct run and saved config isolation')
     assert not errors, errors
     print('PASS',width,'connect, entry selection, dirty state, cancellation and disconnect')
     page.close()

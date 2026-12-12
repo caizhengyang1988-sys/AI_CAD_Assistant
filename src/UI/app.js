@@ -329,6 +329,10 @@
     closeMenus(true);
     SettingsUI.permission(mode);
   };
+  $('run-script').onclick = $('pick-script').onclick = () => {
+    closeMenus();
+    SettingsUI.runScript();
+  };
   $('pick-cad').onclick = () => openPicker('cad');
   $('pick-doc').onclick = () => openPicker('docs');
   $('input-files').oncancel = () => input.focus();

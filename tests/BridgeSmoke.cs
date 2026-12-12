@@ -12,13 +12,15 @@ using System.Threading.Tasks;
 public sealed class TestSolidWorks
 {
     public int Calls;
-    public string Last;
+    public string Last, LastPath;
+    public string[] Methods = new[] { "Module1.main" };
+    public int Error;
     public int GetProcessID() { return Process.GetCurrentProcess().Id; }
     public string RevisionNumber() { return "fixture"; }
     public string[] GetMacroMethods(string file, int filter)
     {
         if (filter != 1) throw new Exception("Expected no-argument methods only.");
-        return new[] { "Module1.main" };
+        return Methods;
     }
     public bool RunMacro2(string file, string module, string procedure, int option, out int error)
     {
@@ -26,13 +28,63 @@ public sealed class TestSolidWorks
             throw new Exception("Expected a dedicated STA.");
         Calls++;
         Last = Path.GetFileName(file) + "|" + module + "|" + procedure + "|" + option;
-        error = 0;
+        LastPath = file;
+        error = Error;
         return true;
     }
 }
 
 internal static class BridgeSmoke
 {
+    static async Task ScriptTests(Assembly assembly, IDisposable bridge, TestSolidWorks fixture, string root)
+    {
+        const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Instance;
+        var script = assembly.GetType("CadAssistant.ScriptSelection",true);
+        var run = script.GetMethod("Run",flags);
+        string path = Path.Combine(root,"Cube10mm.swb");
+        string sibling = Path.ChangeExtension(path,".swp");
+        File.Copy(Path.GetFullPath(@"examples\Cube10mm.swb"),path);
+        File.WriteAllText(sibling,"untouched");
+        if (!File.Exists("SOLIDWORKS-Guide.pdf") || !File.ReadAllText(path).Contains("FeatureExtrusion3("))
+            throw new Exception("Sample or manual missing from package.");
+        Func<string,object> choose = file => Activator.CreateInstance(script,flags,null,new object[]{file},null);
+        int count = fixture.Calls;
+        Func<string,string,int,bool> deny = (file,entry,pid) => false;
+        Func<string,string,int,bool> approve = (file,entry,pid) => file==path && pid==fixture.GetProcessID() && entry=="Cube.main";
+        fixture.Methods = new[]{"Helper.other","Cube.main"};
+        await (Task)run.Invoke(choose(path),new object[]{bridge,null,deny});
+        if (fixture.Calls != count) throw new Exception("Declining ran the script.");
+        await (Task)run.Invoke(choose(path),new object[]{bridge,null,approve});
+        if (fixture.Calls != ++count || fixture.Last!="Cube10mm.swb|Cube|main|1" ||
+            File.Exists(fixture.LastPath) || !File.Exists(path) || File.ReadAllText(sibling)!="untouched")
+            throw new Exception("Script entry, dispatch or temp cleanup failed.");
+        Func<string,string,int,bool> yes = (file,entry,pid) => true;
+        fixture.Methods = new string[0];
+        await (Task)run.Invoke(choose(path),new object[]{bridge,null,yes});
+        if (fixture.Calls != ++count || fixture.Last!="Cube10mm.swb||main|1") throw new Exception("SWBasic fallback failed.");
+        fixture.Methods = new[]{"PartModule.Build"};
+        await (Task)run.Invoke(choose(sibling),new object[]{bridge,null,yes});
+        if (fixture.Calls != ++count || fixture.LastPath!=sibling || fixture.Last!="Cube10mm.swp|PartModule|Build|1")
+            throw new Exception("Single-entry SWP dispatch failed.");
+        Func<string,string,int,bool> change = (file,entry,pid) => { File.AppendAllText(file,"changed"); return true; };
+        try
+        {
+            await (Task)run.Invoke(choose(sibling),new object[]{bridge,null,change});
+            throw new Exception("Modified file accepted.");
+        }
+        catch (InvalidOperationException) { }
+        if (fixture.Calls!=count) throw new Exception("Modified file dispatched.");
+        fixture.Error = 28;
+        try
+        {
+            await (Task)run.Invoke(choose(sibling),new object[]{bridge,null,yes});
+            throw new Exception("Macro error suppressed.");
+        }
+        catch (InvalidOperationException ex) { if (!ex.Message.Contains("28")) throw; }
+        if (fixture.Calls!=count+1) throw new Exception("Unexpected retry.");
+        Console.WriteLine("PASS SWB and SWP selection, authorization, single dispatch, source integrity, sample and guide");
+    }
+
     internal static async Task Run(Assembly assembly, string root)
     {
         var fixture = new TestSolidWorks();
@@ -89,6 +141,7 @@ internal static class BridgeSmoke
             await (Task)run.Invoke(bridge, new object[] {macro, fixture.GetProcessID()});
             if (fixture.Calls != 1 || fixture.Last != "test.swp|Module1|main|1")
                 throw new Exception("Unexpected macro arguments.");
+            await ScriptTests(assembly,bridge,fixture,root);
             await (Task)type.GetMethod("Disconnect", flags).Invoke(bridge, null);
             Console.WriteLine("PASS Test double: STA, encrypted config, entry filter, PID check, RunMacro2 arguments");
         }

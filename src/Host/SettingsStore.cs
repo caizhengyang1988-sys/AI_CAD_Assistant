@@ -25,6 +25,18 @@ namespace CadAssistant
                 throw new InvalidOperationException("请分别填写模块名和无参数过程名，例如 Module1 和 main。");
         }
 
+        internal void ValidateForRun()
+        {
+            if (!string.Equals(Path.GetExtension(path), ".swb", StringComparison.OrdinalIgnoreCase))
+            {
+                Validate();
+                return;
+            }
+            if (!Path.IsPathRooted(path) || !File.Exists(path) || !IsName(procedure) ||
+                !(IsName(module) || (module == "" && procedure == "main")))
+                throw new InvalidOperationException("SWBasic 文件或入口无效。请检查文件和无参数 main 过程。");
+        }
+
         private static bool IsName(string value) => !string.IsNullOrEmpty(value)
             && Regex.IsMatch(value, @"\A[\p{L}][\p{L}\p{Nd}_]{0,254}\z");
     }

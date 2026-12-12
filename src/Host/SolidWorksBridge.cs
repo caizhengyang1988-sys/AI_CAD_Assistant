@@ -97,24 +97,36 @@ namespace CadAssistant
         {
             Check();
             // swMethodsWithoutArguments = 1
-            object methods = ((dynamic)application).GetMacroMethods(file, 1);
+            object methods;
+            try { methods = ((dynamic)application).GetMacroMethods(file, 1); }
+            catch (COMException ex) when (file.EndsWith(".swb", StringComparison.OrdinalIgnoreCase) &&
+                ex.ErrorCode == unchecked((int)0x80004005))
+            {
+                // Some SWBasic importers cannot enumerate a text module.
+                return Array.Empty<string>();
+            }
             return (methods as Array)?.Cast<object>().Select(x => Convert.ToString(x))
                 .Where(x => !string.IsNullOrWhiteSpace(x)).Distinct().Take(256).ToArray()
                 ?? Array.Empty<string>();
         });
 
-        // The only caller is the host after native confirmation of the saved entry.
+        // Both saved macros and one-shot scripts require host authorization.
         internal Task<object> RunConfirmed(MacroConfig macro, int approvedPid) => Call<object>(() =>
         {
             Check();
             if (approvedPid != Pid) throw new InvalidOperationException("目标进程已变化，请重新确认。");
-            macro.Validate();
+            macro.ValidateForRun();
             int error = 0;
             bool ok = ((dynamic)application).RunMacro2(macro.path, macro.module,
                 macro.procedure, macro.unload ? 1 : 0, out error);
             if (!ok || error != 0)
-                throw new InvalidOperationException("宏调用失败，SOLIDWORKS 错误码 " + error +
-                    "。请核对工程路径、模块、入口过程及宏安全设置。");
+            {
+                string hint = error == 2 || error == 23 ? "宏被禁用或无权运行，请核对宏安全策略。" :
+                    error == 17 || error == 19 ? "请关闭 SOLIDWORKS 中的对话框，再核对运行状态。" :
+                    error == 28 ? "无法打开宏文件，请检查路径、文件权限和 VBA 组件。" :
+                    "请核对脚本内容、模块、无参数入口和 VBA 组件。";
+                throw new InvalidOperationException("SOLIDWORKS 宏调用失败（错误码 " + error + "）。" + hint);
+            }
             return new { ran = true };
         });
 

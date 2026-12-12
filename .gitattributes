@@ -3,3 +3,6 @@
 *.ico binary
 *.zip binary
 *.png binary
+
+*.swb text eol=crlf
+*.pdf binary

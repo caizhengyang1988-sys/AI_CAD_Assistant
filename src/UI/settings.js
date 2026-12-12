@@ -23,7 +23,7 @@ window.SettingsUI = (() => {
   async function permission(mode) {
     if (savingMode) return;
     savingMode = true;
-    $('permission').disabled = true;
+    syncSw();
     try {
       const result = mode ? await request('permission.set',{mode}) : await request('permission.read');
       applyPermission(result);
@@ -33,7 +33,7 @@ window.SettingsUI = (() => {
       notify(error.message);
     } finally {
       savingMode = false;
-      $('permission').disabled = false;
+      syncSw();
     }
   }
   function updateStatus(status) {
@@ -42,7 +42,7 @@ window.SettingsUI = (() => {
     $('sw-current').textContent = online ? '已连接 SOLIDWORKS' : '未连接';
     $('sw-detail').textContent = online ? 'PID ' + status.pid + '  ·  版本 ' + status.revision :
       '本机 COM · 连接已启动的实例';
-    $('sw-connect').textContent = online ? '断开' : '连接';
+    if (!script) $('sw-connect').textContent = online ? '断开' : '连接';
     for (const id of ['sw-status','sw-dialog']) $(id).classList.toggle('online', online);
     syncSw();
   }
@@ -94,6 +94,8 @@ window.SettingsUI = (() => {
     const valid = path && data.module && data.procedure;
     const same = saved && saved.path === path && Object.keys(data).every(k => saved[k] === data[k]);
     $('sw-connect').disabled = $('sw-browse').disabled = swBusy;
+    for (const id of ['run-script','pick-script','sw-status']) $(id).disabled = swBusy || savingMode;
+    $('permission').disabled = swBusy || savingMode;
     $('sw-entries').disabled = swBusy || !online || !path;
     $('sw-save').disabled = swBusy || !valid;
     $('sw-run').disabled = swBusy || !online || !valid || !same;
@@ -149,14 +151,80 @@ window.SettingsUI = (() => {
     finally { swBusy = false; syncSw(); }
   }
 
+  let script = null;
+  function configureDialog(selection) {
+    script = selection;
+    const active = !!selection;
+    $('sw-dialog').classList.toggle('waiting', active);
+    $('sw-pending').hidden = !active;
+    for (const id of ['sw-saved','sw-save','sw-run']) $(id).hidden = active;
+    $('sw-close').textContent = active ? '取消运行' : '关闭';
+    $('sw-pending-name').textContent = selection?.name || '';
+    $('sw-pending-help').textContent = fullAccess ?
+      '已允许完全访问。连接成功后将直接运行此脚本。' : '连接成功后，请核对脚本和目标进程，再确认运行。';
+    $('sw-guide').textContent = active ?
+      '请在本机启动 SOLIDWORKS，等待启动完成后连接。' :
+      '先打开 SOLIDWORKS，再点“连接”。从首页运行脚本时，无需填写下方的宏工程配置。';
+    $('sw-connect').textContent = active ? (fullAccess ? '连接并运行' : '连接并继续') : online ? '断开' : '连接';
+    $('toast').hidden = true;
+    feedback('sw');
+    $('sw-dialog').showModal();
+    $('sw-dialog').querySelector('.config-body').scrollTop = 0;
+  }
+  function scriptReport(kind, title, text) {
+    $('script-summary').textContent = title;
+    $('script-detail').textContent = text;
+    $('script-result').className = kind;
+    $('script-result').hidden = false;
+    $('script-dismiss').hidden = kind === 'progress';
+  }
+  async function runScript(resume = false) {
+    if (swBusy || savingMode) return;
+    swBusy = true;
+    syncSw();
+    const selection = resume ? script : null;
+    try {
+      if (selection) {
+        feedback('sw','正在连接 SOLIDWORKS…');
+        const status = await request('sw.connect');
+        updateStatus(status);
+        if (!status.connected) throw new Error('未能连接 SOLIDWORKS，请核对启动状态。');
+        if (!$('sw-dialog').open || script !== selection) return;
+        script = null;
+        $('sw-dialog').close();
+      }
+      scriptReport('progress','运行SOLIDWORKS脚本',fullAccess ?
+        '正在等待文件选择或脚本运行结果…' : '正在等待文件选择、确认或脚本运行结果…');
+      const result = selection ? await request('sw.resume',{ticket:selection.ticket}) : await request('sw.script');
+      if (result.connect) {
+        $('script-result').hidden = true;
+        configureDialog(result);
+      } else if (result.ran) {
+        scriptReport('success','SOLIDWORKS 已返回运行成功',result.name + '  ·  ' + result.entry + '  ·  PID ' + result.pid);
+      } else {
+        $('script-result').hidden = true;
+        notify('已取消运行');
+      }
+    } catch (error) {
+      if (selection && script === selection && $('sw-dialog').open) feedback('sw',error.message,'error');
+      else scriptReport('error','脚本未完成',error.message);
+    } finally { swBusy = false; syncSw(); }
+  }
+
   function start(toast) {
     notify = toast;
     $('sw-status').onclick = () => {
-      $('toast').hidden = true;
-      $('sw-dialog').showModal();
+      configureDialog(null);
       swAction('read');
     };
-    $('sw-connect').onclick = () => swAction(online ? 'disconnect' : 'connect');
+    $('script-dismiss').onclick = () => $('script-result').hidden = true;
+    $('sw-dialog').onclose = () => {
+      if (!script) return;
+      const ticket = script.ticket;
+      script = null;
+      request('sw.cancel',{ticket}).catch(() => {});
+    };
+    $('sw-connect').onclick = () => script ? runScript(true) : swAction(online ? 'disconnect' : 'connect');
     $('sw-browse').onclick = () => swAction('pick');
     $('sw-save').onclick = () => swAction('save');
     $('sw-run').onclick = () => swAction('run');
@@ -168,5 +236,5 @@ window.SettingsUI = (() => {
       feedback('sw');
     };
   }
-  return {request, start, permission};
+  return {request, start, permission, runScript};
 })();
