@@ -1,10 +1,10 @@
 # AI 建模助手 · AI_CAD_Assistant
 
-**Windows x64 · v0.4.0 · 联网搜索、模型图标与执行权限**
+**Windows x64 · v0.5.0 · 运行 SOLIDWORKS 脚本与联网对话**
 
 [下载 Windows 运行包](https://github.com/caizhengyang1988-sys/AI_CAD_Assistant/raw/refs/heads/main/dist/AI_CAD_Assistant-win-x64.zip) · [校验值](dist/SHA256SUMS) · [源码](src/) · [自动化测试](tests/)
 
-独立的 Windows 桌面助手。配置模型后，可直接在主界面发送文字、接收流式回复、追问、停止生成和重试。模型可按需检索公开网页，回答下方会显示服务返回的来源。聊天不会连接 SOLIDWORKS、读取 CAD 文件或执行回复中的代码。左下角管理执行权限，右下角可连接 SOLIDWORKS。
+独立的 Windows 桌面助手。配置模型后，可直接在主界面发送文字、接收流式回复、追问、停止生成和重试。模型可按需检索公开网页，回答下方会显示服务返回的来源。聊天不会连接 SOLIDWORKS、读取 CAD 文件或执行回复中的代码。左下角配置 SOLIDWORKS 连接与 VBA，右下角管理执行权限。点击首页或加号菜单中的 **运行SOLIDWORKS脚本** 可在本机选择文件并运行。
 
 <p>
   <img src="docs/home.png" width="43%" alt="助手首页">
@@ -19,6 +19,29 @@
 2. **解压整个 ZIP**，保留同级 DLL、配置文件和 `runtimes` 目录，双击 `AI_CAD_Assistant.exe`。程序默认出现在工作区右下角。
 3. 需要 [.NET Framework 4.8 或更高版本](https://dotnet.microsoft.com/download/dotnet-framework/net48) 和 [Microsoft Edge WebView2 Evergreen Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)。运行无需安装开发工具、配置 API Key 或启动 SOLIDWORKS。运行包未做代码签名。
 4. 若出现初始化提示，请先检查解压后的文件结构、WebView2 运行时及当前用户对本地应用数据目录的写入权限。安装运行时后重新打开。
+
+## 快速测试 SOLIDWORKS 脚本
+
+[图文说明书 PDF](docs/SOLIDWORKS-Guide.pdf) · [正方体示例源码](examples/Cube10mm.swb) · [直接下载 Cube10mm.swb](https://github.com/caizhengyang1988-sys/AI_CAD_Assistant/raw/refs/heads/main/examples/Cube10mm.swb)
+
+脚本和说明书均在 ZIP 内。运行本地脚本无需模型或 API Key。需要本机的 SOLIDWORKS 和 VBA 组件。以下操作以 2023 版为例。
+
+1. 启动 SOLIDWORKS，在 **工具 → 选项 → 系统选项 → 默认模板** 中确认零件模板为可用的空白 `.prtdot` 文件。建议首次测试只打开一个 SOLIDWORKS 进程。
+2. 启动助手，保留右下角的 **执行前确认**。点击首页第一项 **运行SOLIDWORKS脚本**，选择 `examples/Cube10mm.swb` 后点 **打开**。已有对话时可从加号菜单进入。
+3. 未连接时会弹出连接窗口并保留选择，点击 **连接并继续**。失败可在同一窗口重试，取消后不会自动运行。也可事先通过左下角 **未连接SOLIDWORKS** → **连接** 完成配置。无须为此示例填写模块名、入口或保存宏工程。
+4. 核对原生确认框中的目标进程、脚本和入口，点 **是**。助手通过 COM 调用 SOLIDWORKS 的 `RunMacro2`，在助手窗口显示调用结果。请同时检查主程序是否有脚本提示。
+5. 成功时新建未保存零件，自动在第一个基准面绘制 10 mm × 10 mm 的矩形，并拉伸凸台 10 mm 后以等轴测图显示。用 **评估 → 测量** 检查三条相互垂直的边，在 **质量属性** 中检查体积是否为 **1,000 mm³**。每次运行都创建新零件，原有文档不变。
+
+<p>
+  <img src="docs/script-connection.png" width="43%" alt="选取文件后等待连接的窗口">
+</p>
+
+### 支持的脚本与入口
+
+- `.swb` 为 SWBasic 文本脚本。请使用无参数 `Sub main()` 和后期绑定。助手在独立临时目录中使用副本，以避免格式转换时覆盖同名 VBA 工程。脚本的相对文件路径可能随工作目录变化。若有同目录资源依赖，建议使用 `.swp` 工程。
+- `.swp` 是 SOLIDWORKS VBA 宏工程。临时运行不覆盖已保存的宏配置。助手优先选唯一的 `main`，否则选择唯一的无参数入口。多个候选且没有唯一的 `main` 时会弹出选择框。未能枚举入口时，文本脚本尝试默认模块的 `main`，工程文件可在左下角手动指定模块和过程。
+- 运行时只把本机选中的脚本交给 SOLIDWORKS。附件、对话和生成的代码块不能触发运行。取消、连接中断或执行出错时不会自动重跑，先检查目标文档再决定是否重试。
+- 如果 SOLIDWORKS 无法加载 `.swb`，请核对 VBA 组件和宏安全策略。也可以在 SOLIDWORKS 中选择 **工具 → 宏 → 新建**，新建 `.swp`，将标准模块里的原始内容完整替换为示例源代码，保存后再用助手选择该工程。更改扩展名无法转换工程格式。
 
 ## 第一次测试 DeepSeek
 
@@ -126,24 +149,24 @@
 
 ## 执行权限
 
-点击左下角的盾牌或锁形图标，选择对所有模型生效的权限。设置按当前 Windows 用户保存，重启后仍有效。配置缺失或无法读取时回到 **执行前确认**。
+点击右下角的盾牌或锁形图标，选择对所有模型生效的权限。设置按当前 Windows 用户保存，重启后仍有效。配置缺失或无法读取时回到 **执行前确认**。
 
 - **执行前确认**（默认）每次运行宏都弹出原生确认框，列明 SOLIDWORKS 进程、宏文件、模块和过程。取消或关闭确认框即放弃本次运行。
-- **允许完全访问** 会跳过助手的逐次确认。按钮变为 **直接运行宏**，点击即执行。代码可修改文档和本地文件，请仅对可信代码开启。可随时切回执行前确认。
+- **允许完全访问** 会跳过助手的逐次确认。在快捷入口选择脚本后即运行，未连接时点 **连接并运行** 后执行。保存的宏配置窗口中，按钮变为 **直接运行宏**。代码可修改文档和本地文件，请仅对可信代码开启。可随时切回执行前确认。
 
-当前可执行的代码入口为已保存的 SOLIDWORKS VBA 宏。两种模式都保留宏路径、入口及进程校验，也都不会自动运行聊天中的代码。新接入的代码执行入口应统一调用 `ExecutionPolicy.Authorize`。执行权限与联网搜索开关相互独立。
+脚本快捷入口和已保存的宏共用授权逻辑。两种模式都保留宏路径、入口及进程校验，也都不会自动运行聊天中的代码。新接入的代码执行入口应统一调用 `ExecutionPolicy.Authorize`。执行权限与联网搜索开关相互独立。
 
-## 连接 SOLIDWORKS 并运行 VBA
+## 连接 SOLIDWORKS 并保存常用 VBA 宏
 
 <p><img src="docs/permissions.png" width="43%" alt="全局权限选择"><img src="docs/connection.png" width="43%" alt="本机 SOLIDWORKS 连接、宏工程、模块和过程设置"></p>
 
-1. 在同一台 Windows 电脑上，先以同一用户和相同权限级别启动 SOLIDWORKS，等待其启动完成。打开助手，点击右下角的 **未连接SOLIDWORKS**，然后点击 **连接**。
+1. 在同一台 Windows 电脑上，先以同一用户和相同权限级别启动 SOLIDWORKS，等待其启动完成。打开助手，点击左下角的 **未连接SOLIDWORKS**，然后点击 **连接**。
 2. 助手使用本机 COM 对象 `SldWorks.Application` 附加到运行中的实例，无需填写服务器 IP 或端口。连接成功后显示进程 PID 和内部版本号。若打开了多个实例，请核对 PID 和当前活动文档。此版本使用 COM 返回的实例，不自动启动或关闭 SOLIDWORKS。
 3. **浏览** 选择可信的 SOLIDWORKS VBA 宏工程 `.swp`。可点击 **读取入口** 查询无参数入口，或手动填写标准模块名与过程名。例如模块是 `Module1`，无参数过程是 `main`。模块名请以 VBA 工程实际名称为准。可选择运行后卸载宏工程。离线时也能先选择并保存工程。
 4. **保存配置** 只保存文件路径和入口设置。连接成功、配置已保存且未被修改时，运行按钮才可用。默认模式下核对 Windows 确认框中的进程、文件和入口，选择“是”后调用 `ISldWorks.RunMacro2`。完全访问模式下跳过该确认框。宏可能写入本地文件、修改当前文档，请先审查脚本并备份工作文件。
 5. 断开只释放助手持有的 COM 对象。重启助手后仍从未连接开始，已保存的宏配置可复用。若连接失败，先检查软件是否已完全启动、是否存在阻塞操作的对话框、两个进程权限是否一致。不要为此关闭宏安全检查。
 
-### 首次联调
+### 可选的 VBA 工程测试
 
 可在 SOLIDWORKS 中新建一个 VBA 宏工程，把标准模块内的示例入口替换成以下代码后保存为 `.swp`。在助手中选中该工程和对应入口，确认运行。弹出下方消息即可验证跨进程调用，不改动零件。
 
@@ -153,13 +176,15 @@ Public Sub main()
 End Sub
 ```
 
-聊天中出现的代码只作文本显示。真实调用需要已保存的 `.swp` 文件、模块和过程名。详情参阅 SOLIDWORKS 官方文档 [RunMacro2](https://help.solidworks.com/2024/english/api/sldworksapi/SOLIDWORKS.Interop.sldworks~SOLIDWORKS.Interop.sldworks.ISldWorks~RunMacro2.html)、[GetMacroMethods](https://help.solidworks.com/2022/english/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.ISldWorks~GetMacroMethods.html) 和 [swRunMacroOption_e](https://help.solidworks.com/2026/English/api/swconst/SolidWorks.Interop.swconst~SolidWorks.Interop.swconst.swRunMacroOption_e.html)。
+聊天中出现的代码只作文本显示。脚本由用户从本机文件窗口选取。详情参阅 SOLIDWORKS 官方文档 [RunMacro2](https://help.solidworks.com/2024/english/api/sldworksapi/SOLIDWORKS.Interop.sldworks~SOLIDWORKS.Interop.sldworks.ISldWorks~RunMacro2.html)、[GetMacroMethods](https://help.solidworks.com/2022/english/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.ISldWorks~GetMacroMethods.html) 和 [swRunMacroOption_e](https://help.solidworks.com/2026/English/api/swconst/SolidWorks.Interop.swconst~SolidWorks.Interop.swconst.swRunMacroOption_e.html)。
 
 ## 文件说明
 
 | 路径 | 作用 |
 | --- | --- |
 | `dist/AI_CAD_Assistant-win-x64.zip` | 便携运行包，包含 EXE、配置、WebView2 SDK 运行库、原生加载器和第三方许可说明 |
+| `examples/Cube10mm.swb` | 通过草图和拉伸凸台创建边长 10 mm 的立方体，检查体积 |
+| `docs/SOLIDWORKS-Guide.pdf` | 连接设置、运行步骤、结果核验和故障排查图文说明书 |
 | `dist/SHA256SUMS` | 运行包的 SHA-256 校验值 |
 | `build.cmd` | 在 Windows 上还原锁定的依赖，编译并生成 ZIP |
 | `src/AI_CAD_Assistant.csproj` | .NET Framework 4.8 x64 项目、SDK 引用和界面资源嵌入配置 |
@@ -172,6 +197,7 @@ End Sub
 | `src/Host/ChatProtocol.cs` | 按接口构造地址、鉴权头、请求体并提取回复正文 |
 | `src/Host/WebSearch.cs` | 选择联网工具、解析结果与引用、处理 Pro 搜索请求及工具回复 |
 | `src/Host/ExecutionPolicy.cs` | 执行前确认与完全访问的统一权限检查 |
+| `src/Host/ScriptSelection.cs` | Windows 文件选择、单次运行、文件变更校验、SWBasic 临时副本和宏入口选择 |
 | `src/Host/SettingsController.cs` | 配置请求分发、原生宏选择、执行权限切换与检查及断线检测 |
 | `src/Host/SettingsStore.cs` | 当前用户 DPAPI 加密读写、地址与宏入口校验 |
 | `src/Host/SolidWorksBridge.cs` | 专用 STA 线程、COM 连接、VBA 入口读取和经授权的宏调用 |
@@ -188,17 +214,17 @@ End Sub
 | `src/UI/render.js` | 附件、对话、搜索来源与消息操作按钮 |
 | `src/UI/markdown.js` | 按词法单元构造回复内容，保留流式表格与代码块的滚动位置 |
 | `src/UI/marked.umd.js`、`src/Marked-LICENSE.md` | 内置 [Marked](https://github.com/markedjs/marked) 17.0.5 和随包分发的许可文件 |
-| `src/UI/settings.js` | Windows 配置消息、连接状态、宏配置及宿主请求与响应 |
+| `src/UI/settings.js` | Windows 配置消息、连接状态、脚本选择与连接后继续、宏配置及宿主请求与响应 |
 | `src/UI/store.js` | 本地会话、草稿、恢复和删除逻辑 |
 | `src/UI/brand.svg`、`part.svg` | 助手及 SOLIDWORKS 附件的矢量图标 |
 | `src/UI/` 下的 `deepseek.ico`、`glm.ico`、`minimax.ico`、`kimi.ico`、`gpt.png`、`claude.png` | 随程序嵌入的品牌图标 |
 | `tests/settings_smoke.py` | 在普通及窄窗口中测试配置、按模型隔离、连接状态和取消分支 |
-| `tests/BridgeSmoke.cs` | 验证执行权限、Pro 搜索请求和结果回传，并用模拟对象测试 STA、入口筛选、PID 检查和 VBA 参数 |
+| `tests/BridgeSmoke.cs` | 验证执行权限、Pro 搜索请求和结果回传，并用模拟对象测试 STA、入口筛选、PID 检查、脚本完整性、授权取消、错误处理和 VBA 参数 |
 | `tests/markdown_smoke.py` | 标题、表格、流式分片、窄窗口、原文复制、历史恢复和停用外部内容的测试 |
 | `tests/ui_smoke.py` | Chromium 自动化交互测试，所有附件使用临时测试数据 |
 | `tests/WindowsSmoke.cs`、`tests/windows-smoke.cmd` | 通过实际桌面窗体测试资源加载、置顶、原生文件对话框和本机模拟 API 的四种协议、鉴权、流式回复、上下文、搜索开关、图标和权限切换 |
 | `.github/workflows/windows.yml` | Windows 构建和桌面测试，可手动触发 |
-| `docs/home.png`、`docs/chat.png`、`docs/markdown.png`、`docs/models.png`、`docs/api.png`、`docs/connection.png`、`docs/brands.png`、`docs/permissions.png`、`docs/search.png` | 本文使用的前端界面预览 |
+| `docs/home.png`、`docs/chat.png`、`docs/markdown.png`、`docs/models.png`、`docs/api.png`、`docs/connection.png`、`docs/brands.png`、`docs/permissions.png`、`docs/search.png`、`docs/script-connection.png` | 本文使用的前端界面预览 |
 | `.gitignore`、`.gitattributes` | 忽略本地构建产物，统一文本换行和二进制文件处理 |
 
 ## 开发与验证
