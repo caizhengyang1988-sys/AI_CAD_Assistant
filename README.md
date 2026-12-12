@@ -1,10 +1,10 @@
 # AI 建模助手 · AI_CAD_Assistant
 
-**Windows x64 · v0.3.1 · Markdown 文字对话**
+**Windows x64 · v0.4.0 · 联网搜索、模型图标与执行权限**
 
 [下载 Windows 运行包](https://github.com/caizhengyang1988-sys/AI_CAD_Assistant/raw/refs/heads/main/dist/AI_CAD_Assistant-win-x64.zip) · [校验值](dist/SHA256SUMS) · [源码](src/) · [自动化测试](tests/)
 
-独立的 Windows 桌面助手。配置模型后，可直接在主界面发送文字、接收流式回复、追问、停止生成和重试。聊天不会连接 SOLIDWORKS、读取 CAD 文件、调用工具或运行宏。原有的手动连接窗口仍可单独使用。
+独立的 Windows 桌面助手。配置模型后，可直接在主界面发送文字、接收流式回复、追问、停止生成和重试。模型可按需检索公开网页，回答下方会显示服务返回的来源。聊天不会连接 SOLIDWORKS、读取 CAD 文件或执行回复中的代码。左下角管理执行权限，右下角可连接 SOLIDWORKS。
 
 <p>
   <img src="docs/home.png" width="43%" alt="助手首页">
@@ -24,7 +24,7 @@
 
 1. 点击首页 **配置当前模型**，或展开输入框下方的模型菜单，点击对应行的扳手。点击模型名称切换模型，扳手仅编辑该行。
 2. 使用官方服务时，保留预填的模型 ID、地址和接口格式，在 **API Key** 中粘贴该模型的密钥。两个预设分别保存配置。
-3. 点击 **测试连接**。程序使用当前表单向服务发送一条短消息，检查能否收到正文并显示往返时间。测试不提交历史、附件或自定义系统提示词，不会自动保存配置。调用会消耗服务商额度。
+3. 点击 **测试连接**。程序使用当前表单向服务发送一条短消息，检查能否收到正文并显示往返时间。测试不启用搜索，不提交历史、附件或自定义系统提示词，不会自动保存配置。调用会消耗服务商额度。
 4. 点击 **保存**。在主界面输入“请记住编号 A37”，再追问“刚才的编号是什么？”，即可检查聊天及同一模型的上下文。按 Enter 发送，Shift + Enter 换行。
 5. 出现错误时可直接从消息下方进入配置。检查实际请求地址和模型 ID，保存后点击 **重试**。HTTP 401 通常需要检查密钥和鉴权方式，404 检查路径和模型，429 检查频率与配额。
 
@@ -40,13 +40,37 @@
   <img src="docs/api.png" width="43%" alt="模型名称、图标、模型 ID、API 地址和测试连接">
 </p>
 
+## 联网搜索
+
+点击模型右侧的扳手，在 API Key 下方设置 **允许联网搜索**，再点击 **保存**。每个模型单独保存。预设、新增模型和未保存过该项的旧配置默认开启。关闭后，助手不再声明搜索工具或发起单独的搜索请求，普通聊天仍需访问配置的模型服务。
+
+**验证方法**　选择 DeepSeek V4.1 Flash，在聊天框中发送“请联网搜索 DeepSeek API 官方文档最近一次更新的日期和内容，并给出来源”。展开回答下方的 **引用来源** 或 **搜索结果**，点击某一条可复制网址。前者是模型给出的引用，后者是搜索接口返回的候选资料。若本轮没有收到搜索记录或来源，界面会提示“本次未调用搜索”。模型自己在回答里写的网址不会触发联网状态。
+
+<p>
+  <img src="docs/search.png" width="43%" alt="搜索结果和可复制的来源，界面测试示例">
+  <img src="docs/brands.png" width="43%" alt="模型图标选择">
+</p>
+
+| 模型或接口 | 助手如何请求搜索 |
+| --- | --- |
+| DeepSeek V4.1 Flash | 使用 [DeepSeek 联网工具](https://api-docs.deepseek.com/zh-cn/guides/web_tools/)，由模型决定是否搜索。推荐使用预设的 `deepseek-flash` 和官方地址。 |
+| DeepSeek V4 Pro | 使用官方 HTTPS 地址、Chat Completions 和自动或 Bearer 鉴权时，模型可请求一次搜索。助手用相同密钥调用 [DeepSeek Search API](https://api-docs.deepseek.com/zh-cn/guides/search/)，将最多 6 条标题、链接和摘要交给模型作答。不会把第三方网关密钥转发给 DeepSeek。 |
+| OpenAI Responses、Anthropic Messages、Gemini | 分别请求 `web_search`、`web_search_20250305`、`googleSearch`。实际能力取决于所选模型、接口与账户权限。 |
+| 其他 Chat Completions 兼容接口 | 没有匹配的工具时仅发送文字，配置窗口会提示。支持 DeepSeek 原生联网工具且使用 Flash 模型 ID 的网关可转发该声明。 |
+
+搜索词可能包含对话中的信息。处理敏感内容时，请先核对服务地址和联网设置。搜索及后续回答可能额外计费。若第三方服务对搜索工具返回 HTTP 400，可关闭开关后重新发送。**测试连接** 只验证普通对话，不能用于判断搜索能力。
+
 ## 新增与编辑模型
 
 - 菜单最下方点 **新增**，填写显示名称、模型 ID、接口格式和地址。保存后自动选中新模型。显示名称仅用于界面，模型 ID 用于实际请求。
-- 点击显示名称左侧的图标，可选 8 个内置图标或上传不超过 2 MB 的 PNG、JPG、WebP。自定义图标在本机等比缩放到 96 × 96，保存后菜单和输入区同步更新。
+- 点击显示名称左侧的图标，可选 6 个品牌图标、7 个通用图标或上传不超过 2 MB 的 PNG、JPG、WebP。自定义图标在本机等比缩放到 96 × 96，保存后菜单和输入区同步更新。
 - 配置页下方显示实际请求 URL。可填基础地址，如 `http://localhost:8080/v1`，也可勾选 **完整地址** 直接给出网关请求路径。地址不接受查询参数、账号密码或片段。公网请使用 HTTPS。为保护密钥，客户端不自动跟随重定向。
 - 重开时只显示密钥状态，眼睛按钮仅显示本次新输入的值。地址不变时留空表示沿用，改地址时需重新输入密钥或勾选删除原密钥。预设可以重置，自建模型可以删除，均需要二次点击确认。
 - 从 v0.2 升级后会沿用同一 Windows 用户保存的配置。原有 Qwen3 和本地模型仅在之前保存过配置时作为自建项保留。请核对部署使用的模型 ID。旧版演示对话可查看，演示内容不会发送给模型。
+
+品牌图标来自各家官网，已嵌入程序，显示时无需联网。图标仅用于辨识选项，更换图标不会改变 API、模型 ID 或帐号。图标与商标归各自权利人所有。
+
+[DeepSeek](https://www.deepseek.com/favicon.ico) · [GLM](https://chatglm.cn/favicon.ico) · [MiniMax](https://www.minimax.io/favicon.ico) · [Kimi](https://www.kimi.com/favicon-light.ico) · [GPT / ChatGPT](https://chatgpt.com/cdn/assets/startup-v2/optimized/assets/favicon-48x48.7d42b2e65f.png) · [Claude](https://claude.com/icon.png)
 
 ### 高级选项
 
@@ -67,7 +91,7 @@
 
 ## Markdown 回复
 
-模型生成的标题、表格和代码块会随文字逐步排版。打开旧会话也会按新格式显示，无需重新提问。同一台电脑、同一 Windows 账户可继续使用 v0.3.0 的模型配置和聊天记录。
+模型生成的标题、表格和代码块会随文字逐步排版。打开旧会话也会按新格式显示，无需重新提问。同一台电脑、同一 Windows 账户可继续使用 v0.3.x 的模型配置和聊天记录。
 
 <p><img src="docs/markdown.png" width="48%" alt="Markdown 示例，包含中文标题、表格、列表和行内代码"></p>
 
@@ -95,19 +119,28 @@
 
 ## 数据边界
 
-- 模型配置与 VBA 路径等分别保存在 `%LOCALAPPDATA%\AI_CAD_Assistant\Settings` 下的加密文件中，使用 [Windows DPAPI](https://learn.microsoft.com/en-us/dotnet/api/system.security.cryptography.protecteddata?view=netframework-4.8) 的当前用户范围。该保护不隔离同一用户身份运行的其他进程。请勿把密钥放在聊天内容、截图或源码中。
+- 模型配置、执行权限与 VBA 路径等分别保存在 `%LOCALAPPDATA%\AI_CAD_Assistant\Settings` 下的加密文件中，使用 [Windows DPAPI](https://learn.microsoft.com/en-us/dotnet/api/system.security.cryptography.protecteddata?view=netframework-4.8) 的当前用户范围。该保护不隔离同一用户身份运行的其他进程。请勿把密钥放在聊天内容、截图或源码中。
 - 聊天附件不发起模型请求，不读取 CAD 几何、文件正文或图片内容。附件仅记录文件名、大小和修改时间。文件位置由系统选择器处理，聊天附件不向页面传递绝对路径。单独选择的宏工程会在设置页显示路径。
 - 对话、草稿、所选模型的编号及附件元数据存放于当前用户的 WebView2 本地存储，目录位于 `%LOCALAPPDATA%\AI_CAD_Assistant\WebView2`。对话记录未做单独加密，最多保存 30 个会话，可在历史窗口搜索、恢复或删除。请避免在共享电脑上输入敏感内容。
 - 首次打开使用默认选项。后续启动恢复上次会话。新建或切换对话时会停止当前回复。关闭后再次打开，中断的步骤不会自动执行。
 
+## 执行权限
+
+点击左下角的盾牌或锁形图标，选择对所有模型生效的权限。设置按当前 Windows 用户保存，重启后仍有效。配置缺失或无法读取时回到 **执行前确认**。
+
+- **执行前确认**（默认）每次运行宏都弹出原生确认框，列明 SOLIDWORKS 进程、宏文件、模块和过程。取消或关闭确认框即放弃本次运行。
+- **允许完全访问** 会跳过助手的逐次确认。按钮变为 **直接运行宏**，点击即执行。代码可修改文档和本地文件，请仅对可信代码开启。可随时切回执行前确认。
+
+当前可执行的代码入口为已保存的 SOLIDWORKS VBA 宏。两种模式都保留宏路径、入口及进程校验，也都不会自动运行聊天中的代码。新接入的代码执行入口应统一调用 `ExecutionPolicy.Authorize`。执行权限与联网搜索开关相互独立。
+
 ## 连接 SOLIDWORKS 并运行 VBA
 
-<p><img src="docs/connection.png" width="45%" alt="本机 SOLIDWORKS 连接、宏工程、模块和过程设置"></p>
+<p><img src="docs/permissions.png" width="43%" alt="全局权限选择"><img src="docs/connection.png" width="43%" alt="本机 SOLIDWORKS 连接、宏工程、模块和过程设置"></p>
 
-1. 在同一台 Windows 电脑上，先以同一用户和相同权限级别启动 SOLIDWORKS，等待其启动完成。打开助手，点击左下角的 **未连接SOLIDWORKS**，然后点击 **连接**。
+1. 在同一台 Windows 电脑上，先以同一用户和相同权限级别启动 SOLIDWORKS，等待其启动完成。打开助手，点击右下角的 **未连接SOLIDWORKS**，然后点击 **连接**。
 2. 助手使用本机 COM 对象 `SldWorks.Application` 附加到运行中的实例，无需填写服务器 IP 或端口。连接成功后显示进程 PID 和内部版本号。若打开了多个实例，请核对 PID 和当前活动文档。此版本使用 COM 返回的实例，不自动启动或关闭 SOLIDWORKS。
 3. **浏览** 选择可信的 SOLIDWORKS VBA 宏工程 `.swp`。可点击 **读取入口** 查询无参数入口，或手动填写标准模块名与过程名。例如模块是 `Module1`，无参数过程是 `main`。模块名请以 VBA 工程实际名称为准。可选择运行后卸载宏工程。离线时也能先选择并保存工程。
-4. **保存配置** 只保存文件路径和入口设置。连接成功、配置已保存且未被修改时，**运行宏…** 才可用。核对 Windows 确认框中的进程、文件和入口，确认后才调用 `ISldWorks.RunMacro2`。宏可能写入本地文件、修改当前文档，请先审查脚本并备份工作文件。
+4. **保存配置** 只保存文件路径和入口设置。连接成功、配置已保存且未被修改时，运行按钮才可用。默认模式下核对 Windows 确认框中的进程、文件和入口，选择“是”后调用 `ISldWorks.RunMacro2`。完全访问模式下跳过该确认框。宏可能写入本地文件、修改当前文档，请先审查脚本并备份工作文件。
 5. 断开只释放助手持有的 COM 对象。重启助手后仍从未连接开始，已保存的宏配置可复用。若连接失败，先检查软件是否已完全启动、是否存在阻塞操作的对话框、两个进程权限是否一致。不要为此关闭宏安全检查。
 
 ### 首次联调
@@ -137,9 +170,11 @@ End Sub
 | `src/Host/ModelProfile.cs` | 模型预设、参数范围、地址及密钥校验 |
 | `src/Host/ChatController.cs` | HTTP 请求、超时与取消、流式解析和错误提示 |
 | `src/Host/ChatProtocol.cs` | 按接口构造地址、鉴权头、请求体并提取回复正文 |
-| `src/Host/SettingsController.cs` | 配置请求分发、原生宏选择、运行前二次确认及断线检测 |
+| `src/Host/WebSearch.cs` | 选择联网工具、解析结果与引用、处理 Pro 搜索请求及工具回复 |
+| `src/Host/ExecutionPolicy.cs` | 执行前确认与完全访问的统一权限检查 |
+| `src/Host/SettingsController.cs` | 配置请求分发、原生宏选择、执行权限切换与检查及断线检测 |
 | `src/Host/SettingsStore.cs` | 当前用户 DPAPI 加密读写、地址与宏入口校验 |
-| `src/Host/SolidWorksBridge.cs` | 专用 STA 线程、COM 连接、VBA 入口读取和已确认的宏调用 |
+| `src/Host/SolidWorksBridge.cs` | 专用 STA 线程、COM 连接、VBA 入口读取和经授权的宏调用 |
 | `src/Host/FileDialogs.cs` | Windows 文件多选和对话记录另存为 |
 | `src/Host/LocalPage.cs` | 从程序集读取内嵌资源，限定页面来源和导航，无需 HTTP 服务 |
 | `src/Host/Assistant.ico` | 应用程序、任务栏及原生窗口图标 |
@@ -150,19 +185,20 @@ End Sub
 | `src/UI/platform.js` | Windows 消息桥与浏览器预览适配，集中管理文件类型 |
 | `src/UI/models.js` | 模型列表、表单、图标、地址预览与测试连接 |
 | `src/UI/chat.js` | 上下文筛选、流式事件和取消操作 |
-| `src/UI/render.js` | 附件、对话与消息操作按钮 |
+| `src/UI/render.js` | 附件、对话、搜索来源与消息操作按钮 |
 | `src/UI/markdown.js` | 按词法单元构造回复内容，保留流式表格与代码块的滚动位置 |
 | `src/UI/marked.umd.js`、`src/Marked-LICENSE.md` | 内置 [Marked](https://github.com/markedjs/marked) 17.0.5 和随包分发的许可文件 |
 | `src/UI/settings.js` | Windows 配置消息、连接状态、宏配置及宿主请求与响应 |
 | `src/UI/store.js` | 本地会话、草稿、恢复和删除逻辑 |
-| `src/UI/brand.svg`、`deepseek.svg`、`part.svg` | 助手、模型选项及 SOLIDWORKS 附件的矢量图标 |
+| `src/UI/brand.svg`、`part.svg` | 助手及 SOLIDWORKS 附件的矢量图标 |
+| `src/UI/` 下的 `deepseek.ico`、`glm.ico`、`minimax.ico`、`kimi.ico`、`gpt.png`、`claude.png` | 随程序嵌入的品牌图标 |
 | `tests/settings_smoke.py` | 在普通及窄窗口中测试配置、按模型隔离、连接状态和取消分支 |
-| `tests/BridgeSmoke.cs` | 用模拟对象测试 STA、入口筛选、PID 检查和 VBA 参数 |
+| `tests/BridgeSmoke.cs` | 验证执行权限、Pro 搜索请求和结果回传，并用模拟对象测试 STA、入口筛选、PID 检查和 VBA 参数 |
 | `tests/markdown_smoke.py` | 标题、表格、流式分片、窄窗口、原文复制、历史恢复和停用外部内容的测试 |
 | `tests/ui_smoke.py` | Chromium 自动化交互测试，所有附件使用临时测试数据 |
-| `tests/WindowsSmoke.cs`、`tests/windows-smoke.cmd` | 通过实际桌面窗体测试资源加载、置顶、原生文件对话框和本机模拟 API 的四种协议、鉴权、流式回复及上下文 |
+| `tests/WindowsSmoke.cs`、`tests/windows-smoke.cmd` | 通过实际桌面窗体测试资源加载、置顶、原生文件对话框和本机模拟 API 的四种协议、鉴权、流式回复、上下文、搜索开关、图标和权限切换 |
 | `.github/workflows/windows.yml` | Windows 构建和桌面测试，可手动触发 |
-| `docs/home.png`、`docs/chat.png`、`docs/markdown.png`、`docs/models.png`、`docs/api.png`、`docs/connection.png` | 本文使用的前端界面预览 |
+| `docs/home.png`、`docs/chat.png`、`docs/markdown.png`、`docs/models.png`、`docs/api.png`、`docs/connection.png`、`docs/brands.png`、`docs/permissions.png`、`docs/search.png` | 本文使用的前端界面预览 |
 | `.gitignore`、`.gitattributes` | 忽略本地构建产物，统一文本换行和二进制文件处理 |
 
 ## 开发与验证
