@@ -1,9 +1,10 @@
 window.Models = (() => {
   const $ = id => document.getElementById(id);
   const dialog = $('api-dialog');
-  const builtin = ['deepseek','bot','spark','chip','cube','leaf','sun','star'];
+  const brands = {deepseek:'DeepSeek',glm:'GLM',minimax:'MiniMax',kimi:'Kimi',gpt:'GPT',claude:'Claude'};
+  const builtin = {bot:'助手',spark:'星芒',chip:'芯片',cube:'立方体',leaf:'叶片',sun:'太阳',star:'星星'};
   const defaults = {name:'', modelId:'', icon:'bot', protocol:'chat', auth:'auto', exact:false,
-    stream:true, timeout:120, temperature:null, topP:null, maxTokens:null, system:'', thinking:'default'};
+    webSearch:true, stream:true, timeout:120, temperature:null, topP:null, maxTokens:null, system:'', thinking:'default'};
   const preview = () => ['ds-flash','ds-pro'].map((id,i) => ({
     id, endpoint:'https://api.deepseek.com', hasKey:false, contextId:id,
     options:{...defaults,name:i?'DeepSeek V4 Pro':'DeepSeek V4.1 Flash', icon:'deepseek',
@@ -11,7 +12,7 @@ window.Models = (() => {
   }));
   const fields = {name:'api-name',modelId:'api-model',protocol:'api-protocol',auth:'api-auth',
     timeout:'api-timeout',temperature:'api-temperature',topP:'api-top-p',maxTokens:'api-limit',
-    system:'api-system',thinking:'api-thinking',exact:'api-exact',stream:'api-stream'};
+    webSearch:'api-web-search',system:'api-system',thinking:'api-thinking',exact:'api-exact',stream:'api-stream'};
   let items = preview(), profile, icon, clearPending, probe, notify, request, changed, saving = false;
   const desktop = !!window.chrome?.webview;
   const get = id => items.find(x => x.id === id) || items[0];
@@ -31,14 +32,17 @@ window.Models = (() => {
   function choose(value) {
     icon = value;
     $('icon-button').replaceChildren(Views.modelIcon(value),Views.icon('down'));
-    $('icon-choices').replaceChildren(...builtin.map((name,i) => {
-      const el = Views.tool(['DeepSeek','助手','星芒','芯片','立方体','叶片','太阳','星星'][i], 'cube', () => {
+    function choice([name,label]) {
+      const el = Views.tool(label,'cube', () => {
         choose(name); showIcons(false); update();
       });
       el.replaceChildren(Views.modelIcon(name));
       el.setAttribute('aria-pressed', String(value === name));
+      if (brands[name]) el.append(Views.node('span','',label));
       return el;
-    }));
+    }
+    $('brand-choices').replaceChildren(...Object.entries(brands).map(choice));
+    $('icon-choices').replaceChildren(...Object.entries(builtin).map(choice));
   }
   function showIcons(open) {
     $('icon-picker').hidden = !open;
@@ -99,6 +103,17 @@ window.Models = (() => {
     $('url-preview').classList.toggle('warning',insecure);
     if (insecure) $('url-preview').textContent += ' · HTTP 明文传输，请仅用于可信网络。';
     const chat = $('api-protocol').value === 'chat';
+    const id = $('api-model').value.toLowerCase().trim();
+    const official = url && new URL(url).hostname === 'api.deepseek.com';
+    const flash = (official || chat) && ['deepseek-flash','deepseek-v4-flash'].includes(id);
+    const pro = official && id === 'deepseek-v4-pro' && chat && new URL(url).origin === 'https://api.deepseek.com' &&
+      ['auto','bearer'].includes($('api-auth').value);
+    const enabled = $('api-web-search').checked;
+    $('search-hint').textContent = !enabled ? '不请求联网工具，仅使用对话内容。' :
+      pro ? '按需调用 DeepSeek 搜索接口，可能额外计费。' :
+      flash || (!official && !chat) ? '模型按需搜索。服务商可能额外计费。' :
+      !id || !url ? '需要所选模型和接口支持联网搜索。' :
+      '此接口未匹配到可用的搜索工具，将仅发送文字。';
     $('thinking-row').hidden = !chat;
     const thinking = chat && ['low','high','max'].includes($('api-thinking').value);
     $('api-temperature').max = $('api-protocol').value === 'anthropic' ? 1 : 2;

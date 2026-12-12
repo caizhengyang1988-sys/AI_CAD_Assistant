@@ -16,6 +16,7 @@ namespace CadAssistant
             public string op { get; set; }
             public string module { get; set; }
             public string procedure { get; set; }
+            public string mode { get; set; }
             public bool unload { get; set; }
         }
 
@@ -25,6 +26,7 @@ namespace CadAssistant
         private readonly SettingsStore settings;
         private readonly SolidWorksBridge sw = new SolidWorksBridge();
         private readonly Timer watch = new Timer { Interval = 3000 };
+        private ExecutionPolicy policy;
         private MacroConfig draft = new MacroConfig();
         private bool busy, disposed;
 
@@ -33,6 +35,7 @@ namespace CadAssistant
             owner = window;
             reply = send;
             settings = new SettingsStore(root);
+            policy = ExecutionPolicy.Read(settings);
             watch.Tick += async (_, __) =>
             {
                 if (busy || !sw.Online) return;
@@ -85,6 +88,14 @@ namespace CadAssistant
         {
             switch (r.op)
             {
+                case "permission.read": return policy;
+                case "permission.set":
+                    if (r.mode != "confirm" && r.mode != "full")
+                        throw new InvalidOperationException("未知的执行权限。");
+                    var newPolicy = new ExecutionPolicy { fullAccess = r.mode == "full" };
+                    settings.SavePermissions(newPolicy);
+                    policy = newPolicy;
+                    return policy;
                 case "model.list": return settings.Catalog();
                 case "model.save": return settings.SaveModel(r);
                 case "model.clear": settings.ClearModel(r.model); return settings.Catalog();
@@ -124,13 +135,20 @@ namespace CadAssistant
                     if (!sw.Online) throw new InvalidOperationException("请先连接 SOLIDWORKS。");
                     saved.Validate();
                     int pid = sw.Pid;
-                    var confirm = MessageBox.Show(owner,
+                    // A second window can revoke the saved setting, but it cannot
+                    // silently elevate this window while it displays confirm mode.
+                    if (policy.fullAccess && !ExecutionPolicy.Read(settings).fullAccess)
+                    {
+                        policy = new ExecutionPolicy();
+                        reply("permission", policy);
+                    }
+                    bool authorized = policy.Authorize(() => MessageBox.Show(owner,
                         "即将在 SOLIDWORKS 进程 " + pid + " 中运行以下 VBA 宏。\n\n" +
                         saved.path + "\n" + saved.module + "." + saved.procedure + "\n\n" +
                         "宏可修改当前文档和本地文件。请核对活动文档，仅运行已审查并信任的宏。是否继续？",
                         "确认运行 SOLIDWORKS 宏", MessageBoxButtons.YesNo, MessageBoxIcon.Warning,
-                        MessageBoxDefaultButton.Button2);
-                    if (confirm != DialogResult.Yes) return new { ran = false };
+                        MessageBoxDefaultButton.Button2) == DialogResult.Yes);
+                    if (!authorized) return new { ran = false };
                     return await sw.RunConfirmed(saved, pid);
                 default: throw new InvalidOperationException("不支持的设置操作。");
             }

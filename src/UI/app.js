@@ -119,7 +119,7 @@
     menu.append(add);
   }
   function closeMenus(refocus = false) {
-    for (const id of ['add','model']) {
+    for (const id of ['add','model','permission']) {
       const menu = $(id + '-menu');
       if (refocus && !menu.hidden) $(id).focus();
       menu.hidden = true;
@@ -145,6 +145,10 @@
       if (t.code) rows.push(t.code);
       if (t.body) rows.push(t.body);
       if (t.summary) rows.push(t.summary);
+      if (t.search?.links?.length) {
+        rows.push(t.search.cited ? '引用来源' : '搜索结果');
+        for (const link of t.search.links) rows.push(link.title + '  ' + link.url);
+      }
       if (t.error) rows.push(t.error);
       if (t.state === 'stopped') rows.push('已停止');
       rows.push('');
@@ -245,6 +249,12 @@
         const delay = nextPaint - performance.now();
         if (delay <= 0) paint();
         else repaint = setTimeout(paint,delay);
+      }, search => {
+        if (controller.signal.aborted || active() !== s) return;
+        turn.search = search;
+        const progress = answer.querySelector('small');
+        if (progress && search.state === 'searching') progress.textContent = '正在联网搜索…';
+        if (progress && search.state === 'done') progress.textContent = '正在整理搜索结果…';
       });
       if (!controller.signal.aborted) turn.state = 'answer';
     } catch (err) {
@@ -314,7 +324,11 @@
   $('history').onclick = history;
   for (const b of document.querySelectorAll('.dismiss')) b.onclick = () => b.closest('dialog').close();
   for (const b of document.querySelectorAll('.info')) b.onclick = () => $('about').showModal();
-  for (const id of ['add','model']) $(id).onclick = () => toggleMenu(id);
+  for (const id of ['add','model','permission']) $(id).onclick = () => toggleMenu(id);
+  for (const mode of ['confirm','full']) $('permission-' + mode).onclick = () => {
+    closeMenus(true);
+    SettingsUI.permission(mode);
+  };
   $('pick-cad').onclick = () => openPicker('cad');
   $('pick-doc').onclick = () => openPicker('docs');
   $('input-files').oncancel = () => input.focus();
@@ -331,7 +345,7 @@
     }
   };
   document.addEventListener('pointerdown', e => {
-    if (!e.target.closest('.menu,#add,#model')) closeMenus();
+    if (!e.target.closest('.menu,#add,#model,#permission')) closeMenus();
   });
   document.addEventListener('keydown', e => {
     if (!store || e.isComposing || e.keyCode === 229 || document.querySelector('dialog[open]')) return;
@@ -361,7 +375,7 @@
   $('app').inert = true;
   SettingsUI.start(toast);
   CadPlatform.start(addFiles, toast);
-  Models.start(SettingsUI.request, toast, updateCatalog).then(() => {
+  Promise.all([SettingsUI.permission(), Models.start(SettingsUI.request, toast, updateCatalog)]).then(() => {
     store = ChatStore(Models.all().map(p => p.id), toast);
     $('app').inert = false;
     redraw();

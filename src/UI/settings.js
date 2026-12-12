@@ -5,6 +5,37 @@ window.SettingsUI = (() => {
   const pending = new Map();
   let counter = 0, notify, online = false, swBusy = false, saved = null;
 
+  let fullAccess = false, savingMode = false;
+  function applyPermission(value) {
+    fullAccess = value?.fullAccess === true;
+    $('permission-label').textContent = fullAccess ? '允许完全访问' : '执行前确认';
+    $('permission').classList.toggle('full',fullAccess);
+    $('permission-icon').firstElementChild.setAttribute('href',fullAccess ? '#i-unlock' : '#i-shield');
+    $('permission-confirm').setAttribute('aria-checked',String(!fullAccess));
+    $('permission-full').setAttribute('aria-checked',String(fullAccess));
+    $('sw-policy').classList.toggle('full',fullAccess);
+    $('sw-policy').querySelector('span').textContent = fullAccess ?
+      '完全访问已开启。点击运行宏会立即执行，不再请求确认。宏可修改文档和本地文件。' :
+      '每次运行已保存的本地宏前都会请求确认。聊天内容不会自动执行。';
+    $('sw-run').textContent = fullAccess ? '直接运行宏' : '运行宏…';
+    syncSw();
+  }
+  async function permission(mode) {
+    if (savingMode) return;
+    savingMode = true;
+    $('permission').disabled = true;
+    try {
+      const result = mode ? await request('permission.set',{mode}) : await request('permission.read');
+      applyPermission(result);
+      if (mode) notify(fullAccess ? '已允许完全访问，运行代码将跳过确认' : '已恢复每次执行前确认');
+    } catch (error) {
+      if (!mode) applyPermission(null);
+      notify(error.message);
+    } finally {
+      savingMode = false;
+      $('permission').disabled = false;
+    }
+  }
   function updateStatus(status) {
     online = !!status.connected;
     $('sw-label').textContent = online ? '已连接SOLIDWORKS' : '未连接SOLIDWORKS';
@@ -16,6 +47,7 @@ window.SettingsUI = (() => {
     syncSw();
   }
   if (bridge) bridge.addEventListener('message', ({data}) => {
+    if (data.type === 'permission') { applyPermission(data.value); return; }
     if (data.type === 'swStatus') {
       if (online && !data.value.connected && !swBusy) {
         if ($('sw-dialog').open) feedback('sw', 'SOLIDWORKS 已退出，请重新连接。', 'error');
@@ -33,6 +65,8 @@ window.SettingsUI = (() => {
   });
   async function request(op, args = {}) {
     if (!bridge) {
+      if (op === 'permission.read') return {fullAccess:false};
+      if (op === 'permission.set') return {fullAccess:args.mode === 'full'};
       if (op === 'sw.read') return {config:{path:'',module:'Module1',procedure:'main',unload:true},
         status:{connected:false}};
       throw new Error('请在 Windows 桌面程序中连接 SOLIDWORKS。');
@@ -63,7 +97,7 @@ window.SettingsUI = (() => {
     $('sw-entries').disabled = swBusy || !online || !path;
     $('sw-save').disabled = swBusy || !valid;
     $('sw-run').disabled = swBusy || !online || !valid || !same;
-    $('sw-run').title = !online ? '请先连接 SOLIDWORKS' : !valid || !same ? '请先保存宏配置' : '将在运行前请求确认';
+    $('sw-run').title = !online ? '请先连接 SOLIDWORKS' : !valid || !same ? '请先保存宏配置' : fullAccess ? '立即运行，不再确认' : '将在运行前请求确认';
     for (const id of ['sw-module','sw-procedure','sw-unload','sw-entry-list']) $(id).disabled = swBusy;
   }
   function fillSw(data) {
@@ -99,7 +133,7 @@ window.SettingsUI = (() => {
     if (swBusy) return;
     swBusy = true;
     syncSw();
-    const hints = {connect:'正在连接 SOLIDWORKS…',entries:'正在读取入口…',run:'等待确认或宏执行完成…'};
+    const hints = {connect:'正在连接 SOLIDWORKS…',entries:'正在读取入口…',run:fullAccess ? '正在运行宏…' : '等待确认或宏执行完成…'};
     feedback('sw', hints[op] || '');
     try {
       const result = await request('sw.' + op, entry());
@@ -134,5 +168,5 @@ window.SettingsUI = (() => {
       feedback('sw');
     };
   }
-  return {request, start};
+  return {request, start, permission};
 })();

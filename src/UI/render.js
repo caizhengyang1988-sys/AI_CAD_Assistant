@@ -51,12 +51,41 @@ window.Views = (() => {
     return box;
   }
   function modelIcon(key) {
-    if (key === 'deepseek') return image('deepseek.svg','model-logo');
+    if (['deepseek','glm','minimax','kimi'].includes(key)) return image(key + '.ico','model-logo');
+    if (['gpt','claude'].includes(key)) return image(key + '.png','model-logo');
     if (key?.startsWith('data:image/png;base64,')) return image(key,'model-logo custom');
     const symbols = {bot:'bot', chip:'cpu', cube:'cube', spark:'spark', leaf:'leaf', sun:'sun', star:'star'};
     const b = node('span','model-logo badge ' + key);
     b.append(icon(symbols[key] || 'bot'));
     return b;
+  }
+  function searchInfo(search,copy) {
+    const links = search.links || [];
+    const states = {unsupported:'当前接口未启用联网工具',empty:'未找到匹配的网页',
+      failed:'联网搜索失败',unknown:'未收到完整搜索结果',unused:'本次未调用搜索',done:'已联网搜索'};
+    if (!states[search.state]) return null;
+    if (!links.length) {
+      const message = node('small','search-state',states[search.state]);
+      message.prepend(icon('globe'));
+      return message;
+    }
+    const list = node('details','sources');
+    const summary = node('summary');
+    let count = 0;
+    for (const link of links) {
+      let url;
+      try { url = new URL(link.url); } catch { continue; }
+      if (!['https:','http:'].includes(url.protocol) || url.username || url.password) continue;
+      const item = button('',() => copy(url.href));
+      item.title = '复制网址 · ' + url.href;
+      item.append(node('span','',link.title),node('small','', url.hostname),icon('copy'));
+      list.append(item);
+      count++;
+    }
+    if (!count) return null;
+    summary.append(icon('globe'),(search.cited ? '引用来源' : '搜索结果') + ' · ' + count,icon('next'));
+    list.prepend(summary);
+    return list;
   }
   function renderTurn(t, current, events, previousAnswer = null) {
     const turn = node('article','turn ' + (t.state === 'answer' ? 'answer-finished' : t.state));
@@ -76,6 +105,10 @@ window.Views = (() => {
       answer.setAttribute('aria-busy','true');
     } else MarkdownView.paint(answer,t.body || t.summary || t.code || '',events.copy,previousAnswer);
     reply.append(header,answer);
+    if (t.search && t.state === 'answer') {
+      const info = searchInfo(t.search,events.copy);
+      if (info) reply.append(info);
+    }
     if (t.state === 'error') reply.append(node('div','chat-error', t.error));
     if (t.state === 'stopped') reply.append(node('small','','已停止生成'));
     if (current && ['error','stopped'].includes(t.state)) {

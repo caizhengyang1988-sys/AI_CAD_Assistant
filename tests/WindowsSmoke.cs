@@ -143,8 +143,11 @@ internal sealed class ChatFixture : IDisposable
                 count = int.Parse(m.Groups[1].Value);
             }
             string body = Encoding.UTF8.GetString(bytes, end, count);
+            bool search = !body.Contains("Reply with OK only.") && !body.Contains("offline-turn");
+            if (body.Contains("\"tools\"") != search || body.Contains("\"deepseek_web_search\"") != search)
+                throw new Exception("Unexpected search configuration.");
             if (!headers.StartsWith("POST " + route + " ") || headers.IndexOf(header + token, StringComparison.OrdinalIgnoreCase) < 0 ||
-                body.Contains(token) || body.Contains("sldprt") || body.Contains("tools"))
+                body.Contains(token) || body.Contains("sldprt"))
                 throw new Exception("Request path, authentication or text-only check failed.");
             foreach (var part in required)
                 if (!body.Contains(part)) throw new Exception("Missing fixture field: " + part);
@@ -165,7 +168,16 @@ internal sealed class ChatFixture : IDisposable
         await web.ExecuteScriptAsync("window.byId = id => document.getElementById(id);" +
             "window.say = s => {byId('prompt').value=s; byId('prompt').dispatchEvent(new Event('input')); byId('send').click()};" +
             "window.hasAnswer = text => document.querySelector('.turn:last-child.answer-finished .answer')?.textContent === text;" +
-            "byId('model').click();document.querySelector('.configure').click()");
+            "byId('permission').click()");
+        await Until("byId('permission-confirm').getAttribute('aria-checked')==='true'", "Expected confirmation by default.");
+        await web.ExecuteScriptAsync("byId('permission-full').click()");
+        await Until("byId('permission').classList.contains('full') && !byId('permission').disabled", "Cannot enable full access.");
+        await web.ExecuteScriptAsync("byId('permission').click();byId('permission-confirm').click()");
+        await Until("!byId('permission').classList.contains('full') && !byId('permission').disabled", "Cannot restore confirmation.");
+        Console.WriteLine("PASS Native execution permission menu: default, full and restore");
+        await web.ExecuteScriptAsync("byId('model').click();document.querySelector('.configure').click()");
+        await Until("byId('api-web-search').checked && Array.from(document.querySelectorAll('#brand-choices img')).filter(i=>i.naturalWidth>0).length===6",
+            "Default search switch or embedded icons missing.");
         await Until("document.querySelectorAll('.configure').length===2 && byId('api-dialog').open", "Wrench dialog missing.");
         await Round("byId('api-url').value='" + endpoint + "';byId('api-key').value='" + token +
             "';byId('api-system').value='system-test';byId('api-test').click()",
@@ -211,6 +223,15 @@ internal sealed class ChatFixture : IDisposable
             "data: {\"choices\":[{\"delta\":{\"content\":\"partial\"}}]}\n\n", "text/event-stream", ok, chat, bearer,
             "incomplete-turn");
         Console.WriteLine("PASS Premature SSE close keeps the partial reply but marks it incomplete");
+        await Round("say('lookup-turn')", "hasAnswer('updated') && document.querySelector('.turn:last-child .sources button')?.title.includes('https://example.org/guide')",
+            "data: {\"choices\":[{\"delta\":{},\"server_tool_event\":{\"type\":\"call_started\",\"call\":{\"type\":\"deepseek_web_search\"}}}]}\n\n" +
+            "data: {\"choices\":[{\"delta\":{\"content\":\"updated\",\"annotations\":[{\"type\":\"url_citation\",\"url_citation\":{\"url\":\"https://example.org/guide\",\"title\":\"Guide\"}}]},\"finish_reason\":\"stop\"}]}\n\n",
+            "text/event-stream", ok, chat, bearer, "deepseek_web_search");
+        await web.ExecuteScriptAsync("byId('model').click();document.querySelector('.configure').click();byId('api-web-search').click();byId('api-save').click()");
+        await Until(saved, "Search switch not saved.");
+        await Round("say('offline-turn')","hasAnswer('offline') && !document.querySelector('.turn:last-child .sources')",
+            "{\"choices\":[{\"message\":{\"content\":\"offline\"}}]}", json, ok, chat, bearer, "offline-turn");
+        Console.WriteLine("PASS Six embedded brand icons, default Flash search, SSE citations and disabled search");
         var protocols = new[] { "responses", "anthropic", "gemini" };
         var routes = new[] { "/v1/responses", "/v1/messages", "/v1/models/test-model:generateContent" };
         var keys = new[] { bearer, "x-api-key: ", "x-goog-api-key: " };

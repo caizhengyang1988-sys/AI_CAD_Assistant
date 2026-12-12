@@ -19,10 +19,11 @@ window.ChatTransport = (() => {
       for (const key of pending.keys()) finish(key, error);
       return;
     }
+    if (data.value.search) pending.get(id)?.onSearch(data.value.search);
     if (delta) pending.get(id)?.emit(delta);
     if (done) finish(id, error, ms);
   });
-  function run(body, signal, emit = () => {}) {
+  function run(body, signal, emit = () => {}, onSearch = () => {}) {
     if (!host) return Promise.reject(new Error('请使用 Windows 桌面程序发送 API 请求。'));
     const id = ++next;
     return new Promise((resolve, reject) => {
@@ -30,7 +31,7 @@ window.ChatTransport = (() => {
         finish(id, '请求已停止');
         host.postMessage({action:'cancelChat', value:String(id)});
       };
-      pending.set(id, {resolve, reject, emit, detach:() => signal.removeEventListener('abort', abort)});
+      pending.set(id, {resolve, reject, emit, onSearch, detach:() => signal.removeEventListener('abort', abort)});
       if (signal.aborted) { abort(); return; }
       signal.addEventListener('abort', abort, {once:true});
       try { host.postMessage({action:'chat', value:JSON.stringify({id, ...body})}); }

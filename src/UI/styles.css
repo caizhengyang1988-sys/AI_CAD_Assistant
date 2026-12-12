@@ -327,3 +327,49 @@ dialog.config[open] { display:flex; flex-direction:column }
   .answer { font-size:15px }
   .answer :is(th,td) { min-width:5.4em; padding:.5em .6em }
 }
+
+/* Execution mode and connection are independent controls. */
+.footer-right { display:flex; align-items:center; gap:7px }
+#permission { gap:5px }
+#permission svg:last-child { width:13px; height:13px }
+#permission[aria-expanded=true] { background:#f0f5ff; color:var(--accent) }
+#permission.full,#permission-full[aria-checked=true],#sw-policy.full { color:#9a4a0d; background:#fff3e3 }
+#permission-menu { width:min(338px,calc(100% - 22px)); left:13px; bottom:39px }
+#permission-menu button { font-size:14px; padding:11px; gap:10px; align-items:flex-start }
+#permission-menu button span { flex:1; font-weight:600 }
+#permission-menu small { line-height:1.55; font-weight:400; color:#5c6c86 }
+#permission-menu button svg { width:18px; height:18px; margin-top:2px }
+#permission-menu [aria-checked=false] .tick { visibility:hidden }
+#permission-menu #permission-full>svg:first-child,#sw-policy.full svg { color:#aa570d }
+#brand-choices { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:3px; margin:1px 0 7px; border-bottom:1px solid #dfe7f3; padding-bottom:7px }
+#brand-choices .icon-btn { width:100%; height:58px; gap:4px; flex-direction:column; font-size:11px; color:#324d74 }
+#brand-choices .icon-btn[aria-pressed=true] { background:#e4eeff; outline:1px solid #86aaef }
+#icon-choices { justify-content:space-around }
+.search-setting { display:flex; gap:9px; align-items:center; margin-top:15px; font-size:14px; font-weight:600; color:#223c60; cursor:pointer }
+.search-setting>span { flex:1 }
+.search-setting svg { width:19px; height:19px; color:#4168b8 }
+#search-hint { display:block; font-size:12px; line-height:1.55; color:#657794; margin-top:3px; font-weight:400 }
+#api-web-search {
+  appearance:none; width:38px; height:22px; margin:0; flex:none;
+  border-radius:12px; padding:3px; background:#a3afc0; cursor:pointer; transition:background .12s
+}
+#api-web-search::before { content:''; display:block; width:16px; height:16px; border-radius:50%; background:white; box-shadow:0 1px 3px #0019423d; transition:transform .12s }
+#api-web-search:checked { background:var(--accent) }
+#api-web-search:checked::before { transform:translateX(16px) }
+#api-web-search:focus-visible { outline:2px solid #91b3ff; outline-offset:3px }
+.search-state,.sources { margin-top:10px; color:#607592; font-size:13px }
+.search-state,.sources summary { display:flex; align-items:center; gap:7px }
+.search-state svg,.sources summary svg { width:15px; height:15px; color:#5574a2; margin:0 }
+.sources summary { justify-content:flex-start; width:fit-content; min-height:29px; font-size:13px; color:#345486; border-radius:10px; background:#f1f5fc; padding:3px 10px }
+.sources button { display:flex; width:100%; font-size:13px; gap:9px; align-items:center; padding:8px 6px; text-align:left; justify-content:flex-start }
+.sources button span { white-space:nowrap; text-overflow:ellipsis; overflow:hidden; flex:1 }
+.sources button small { max-width:39%; text-overflow:ellipsis; overflow:hidden; font-size:12px }
+.sources button svg { width:15px; height:15px }
+@media(max-width:454px) {
+  #brand-choices { grid-template-columns:repeat(3,minmax(0,1fr)) }
+  #icon-choices { gap:2px }
+  #permission-menu { bottom:33px; left:9px }
+  .footer-right { gap:0 }
+  footer { padding-inline:8px }
+  footer button { padding:0 3px; font-size:12px }
+}

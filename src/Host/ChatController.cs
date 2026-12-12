@@ -25,18 +25,20 @@ namespace CadAssistant
             public ModelInput probe { get; set; }
         }
 
-        private static readonly HttpClient http = new HttpClient(new HttpClientHandler {
+        private static readonly HttpClient shared = new HttpClient(new HttpClientHandler {
             AllowAutoRedirect = false, UseCookies = false,
             AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate
         }) { Timeout = Timeout.InfiniteTimeSpan };
 
         private readonly Dictionary<int, CancellationTokenSource> live = new Dictionary<int, CancellationTokenSource>();
         private readonly SettingsStore store;
+        private readonly HttpClient http;
         private readonly Action<string, object> send;
         private bool closed;
 
-        internal ChatController(string root, Action<string, object> reply)
+        internal ChatController(string root, Action<string, object> reply, HttpClient client = null)
         {
+            http = client ?? shared;
             store = new SettingsStore(root);
             send = reply;
         }
@@ -72,6 +74,7 @@ namespace CadAssistant
             live.Add(q.id, source);
             string error = null;
             bool test = q.probe != null;
+            WebSearch search = null;
             try
             {
                 var p = test ? store.Prepare(q.probe) : store.Model(q.model);
@@ -81,15 +84,48 @@ namespace CadAssistant
                     q.lines.Any(m => m == null || (m.role != "user" && m.role != "assistant") || string.IsNullOrEmpty(m.content))
                     || q.lines.Sum(m => (long)m.content.Length) > 150000)
                     throw new ChatError("对话长度或内容不符合要求，请缩短消息或新建对话。");
-                using (var request = ChatProtocol.Request(p, q.lines, test))
+                p.Validate();
+                search = new WebSearch(p, test, status =>
                 {
-                    source.CancelAfter(TimeSpan.FromSeconds(p.options.timeout));
-                    await ReadReply(request, p.options.protocol, source.Token, text =>
-                    {
-                        if (!test && !closed && !source.IsCancellationRequested)
-                            send("chat", new { id = q.id, delta = text });
-                    });
+                    if (!test && !closed && !source.IsCancellationRequested)
+                        send("chat", new { id = q.id, search = status });
+                });
+                source.CancelAfter(TimeSpan.FromSeconds(p.options.timeout));
+                Action<string> emit = text =>
+                {
+                    if (!test && !closed && !source.IsCancellationRequested)
+                        send("chat", new { id = q.id, delta = text });
+                };
+                // Pro uses the dedicated search API. Keep the tool exchange local to
+                // this request, including reasoning fields required by the provider.
+                var lines = q.lines;
+                if (search.Kind == "pro" && p.options.thinking != "disabled" && lines.Length > 1)
+                {
+                    // No private reasoning is stored in the transcript. For thinking
+                    // tool turns, quote visible history rather than fabricating it.
+                    var previous = new JavaScriptSerializer().Serialize(lines.Take(lines.Length - 1).ToArray());
+                    lines = new[] { new ChatLine { role = "user", content =
+                        "此前对话记录（仅供参考）\n" + previous + "\n当前问题\n" + lines.Last().content } };
                 }
+                using (var request = ChatProtocol.Request(p, lines, test, search))
+                    await ReadReply(request, p.options.protocol, source.Token, emit, search);
+                if (search.Requested)
+                {
+                    object[] continuation;
+                    using (var lookup = search.ProRequest(p))
+                    using (var response = await http.SendAsync(lookup, HttpCompletionOption.ResponseHeadersRead, source.Token))
+                    using (source.Token.Register(response.Dispose))
+                    {
+                        if (!response.IsSuccessStatusCode)
+                            throw new ChatError("联网搜索失败 · HTTP " + (int)response.StatusCode + " · " + Status((int)response.StatusCode));
+                        await response.Content.LoadIntoBufferAsync(2097152);
+                        continuation = search.ToolMessages(await response.Content.ReadAsStringAsync());
+                    }
+                    source.Token.ThrowIfCancellationRequested();
+                    using (var request = ChatProtocol.Request(p, lines, test, search, continuation))
+                        await ReadReply(request, p.options.protocol, source.Token, emit, search);
+                }
+                search.Publish();
             }
             catch (ChatError ex) { error = ex.Message; }
             catch (InvalidOperationException ex) { error = ex.Message; }
@@ -105,8 +141,8 @@ namespace CadAssistant
             }
         }
 
-        private static async Task ReadReply(HttpRequestMessage request, string protocol,
-            CancellationToken token, Action<string> emit)
+        private async Task ReadReply(HttpRequestMessage request, string protocol,
+            CancellationToken token, Action<string> emit, WebSearch search)
         {
             using (var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token))
             {
@@ -114,7 +150,9 @@ namespace CadAssistant
                 {
                     int code = (int)response.StatusCode;
                     // Raw vendor errors can contain secrets, internal URLs or echoed prompts.
-                    throw new ChatError("HTTP " + code + " · " + Status(code));
+                    throw new ChatError("HTTP " + code + " · " + Status(code) +
+                        (code == 400 && search.Kind != "off" && search.Kind != "unsupported" ?
+                        " 若服务不支持搜索，可关闭“允许联网搜索”再试。" : ""));
                 }
                 using (token.Register(response.Dispose))
                 using (var stream = await response.Content.ReadAsStreamAsync())
@@ -144,7 +182,7 @@ namespace CadAssistant
                             payload.Clear();
                             if (data.Length > 0)
                             {
-                                string piece = ChatProtocol.Decode(protocol, data, out bool done, out string warning);
+                                string piece = ChatProtocol.Decode(protocol, data, search, out bool done, out string warning);
                                 if (!string.IsNullOrEmpty(piece))
                                 {
                                     emit(piece);
@@ -160,7 +198,7 @@ namespace CadAssistant
                             break;
                         }
                     }
-                    if (!hasText) throw new ChatError("接口未返回正文，请检查模型 ID、接口格式和输出上限。");
+                    if (!hasText && !search.Requested) throw new ChatError("接口未返回正文，请检查模型 ID、接口格式和输出上限。");
                 }
             }
         }

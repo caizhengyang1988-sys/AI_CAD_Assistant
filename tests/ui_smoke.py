@@ -70,13 +70,22 @@ def run(browser):
     expect(get(".spinner")).to_be_visible()
     assert page.evaluate("chatRequests[0].lines") == [{"role":"user", "content":"模型\nCAD"}]
     assert not page.evaluate("JSON.stringify(chatRequests).includes('SLDPRT')")
+    page.evaluate("receive('chat',{id:1,search:{state:'searching'}})")
+    expect(get(".answer")).to_contain_text("正在联网搜索")
     page.evaluate("receive('chat',{id:1,delta:'你好'})")
+    page.evaluate("""receive('chat',{id:1,search:{state:'done',cited:true,links:[
+        {title:'Docs',url:'https://example.org/guide'},{title:'Invalid',url:'javascript:void(0)'}]}})""")
     expect(get(".answer")).to_have_text("你好")
     page.evaluate("receive('chat',{id:1,delta:' **测试** <img src=x>',done:true,ms:540})")
     expect(get(".answer strong")).to_have_text("测试")
     expect(get(".answer img")).to_have_count(0)
     expect(get(".user .chip")).to_contain_text("测试零件.SLDPRT")
     page.reload()
+    expect(get(".sources summary")).to_have_text("引用来源 · 1")
+    get(".sources summary").click()
+    expect(get(".sources button")).to_have_count(1)
+    expect(get(".sources button")).to_contain_text("example.org")
+    print("PASS Search progress, filtered citations and history restore")
     box.fill("接着说")
     box.press("Enter")
     assert page.evaluate("chatRequests[0].lines.map(m=>m.content)") == ["模型\nCAD","你好 **测试** <img src=x>","接着说"]

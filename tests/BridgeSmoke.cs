@@ -3,6 +3,8 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Net.Http;
+using System.Web.Script.Serialization;
 using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
@@ -45,6 +47,29 @@ internal static class BridgeSmoke
         macroType.GetProperty("path").SetValue(macro, file);
         var storeType = assembly.GetType("CadAssistant.SettingsStore", true);
         var store = Activator.CreateInstance(storeType, flags, null, new object[] {root}, null);
+        var policyType = assembly.GetType("CadAssistant.ExecutionPolicy",true);
+        var read = policyType.GetMethod("Read",BindingFlags.Static | BindingFlags.NonPublic);
+        var authorize = policyType.GetMethod("Authorize",flags);
+        var save = storeType.GetMethod("SavePermissions",flags);
+        var full = policyType.GetProperty("fullAccess");
+        var policy = read.Invoke(null,new[]{store});
+        int prompts = 0;
+        Func<bool> deny = () => { prompts++; return false; };
+        for (int i = 1; i <= 2; i++)
+            if ((bool)authorize.Invoke(policy,new object[]{deny}) || prompts != i)
+                throw new Exception("Must ask for each execution.");
+        full.SetValue(policy,true);
+        save.Invoke(store,new[]{policy});
+        policy = read.Invoke(null,new[]{store});
+        if (!(bool)authorize.Invoke(policy,new object[]{deny}) || prompts != 2)
+            throw new Exception("Full access was not restored or requested confirmation.");
+        File.WriteAllText(Path.Combine(root,"Settings","permissions.dat"),"broken");
+        policy = read.Invoke(null,new[]{store});
+        if ((bool)authorize.Invoke(policy,new object[]{deny}) || prompts != 3)
+            throw new Exception("Invalid permissions must require confirmation.");
+        save.Invoke(store,new[]{policy});
+        Console.WriteLine("PASS Execution policy: repeated denials, full access, DPAPI restore and safe fallback");
+        await ProSmoke.Run(assembly,Path.Combine(root,"pro-test"));
         storeType.GetMethod("SaveMacro",flags).Invoke(store, new[] {macro});
         macro = storeType.GetMethod("Macro", flags).Invoke(store, null);
         if ((string)macroType.GetProperty("path").GetValue(macro) != file) throw new Exception("Macro restore failed.");
@@ -67,5 +92,71 @@ internal static class BridgeSmoke
             await (Task)type.GetMethod("Disconnect", flags).Invoke(bridge, null);
             Console.WriteLine("PASS Test double: STA, encrypted config, entry filter, PID check, RunMacro2 arguments");
         }
+    }
+}
+
+// Intercept all three HTTP calls in memory, even though the selection logic
+// requires the official HTTPS endpoint. Never use a real account or network.
+internal sealed class ProSmoke : HttpMessageHandler
+{
+    int calls;
+    const string origin = "https://api.deepseek.com";
+    const string token = "local-test";
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancel)
+    {
+        string body = await request.Content.ReadAsStringAsync();
+        string url = request.RequestUri.AbsoluteUri;
+        if (request.Method != HttpMethod.Post || request.Headers.Authorization.ToString() != "Bearer " + token)
+            throw new Exception("Unexpected Pro request.");
+        string reply;
+        string mime = "application/json";
+        calls++;
+        if (calls == 1 && url == origin + "/chat/completions" && body.Contains("\"web_search\""))
+        {
+            mime = "text/event-stream";
+            reply = "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"private-reasoning\",\"tool_calls\":[{\"index\":0,\"id\":\"t1\",\"function\":{\"name\":\"web_search\",\"arguments\":\"{\\\"query\\\":\\\"pub\"}}]}}]}\n\n" +
+                "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"lic\\\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\n";
+        }
+        else if (calls == 2 && url == origin + "/v1/tools/search" && body.Contains("\"query\":\"public\"") &&
+            !body.Contains("private-reasoning") && !body.Contains("user-question"))
+            reply = "{\"results\":[{\"url\":\"https://example.org/doc\",\"title\":\"Doc\",\"snippet\":\"result-text\"},{\"url\":\"file:///unsafe\",\"title\":\"Unsafe\"}]}";
+        else if (calls == 3 && url == origin + "/chat/completions" && body.Contains("result-text") &&
+            body.Contains("\"tool_call_id\":\"t1\"") && !body.Contains("\"tools\"") && !body.Contains("unsafe"))
+            reply = "{\"choices\":[{\"message\":{\"content\":\"pro-answer\"}}]}";
+        else throw new Exception("Unexpected Pro request " + calls);
+        return new HttpResponseMessage(System.Net.HttpStatusCode.OK) {
+            Content = new StringContent(reply,System.Text.Encoding.UTF8,mime)
+        };
+    }
+
+    internal static async Task Run(Assembly assembly, string root)
+    {
+        const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Instance;
+        var storeType = assembly.GetType("CadAssistant.SettingsStore", true);
+        var store = Activator.CreateInstance(storeType, flags, null, new object[] {root}, null);
+        var p = storeType.GetMethod("Model",flags).Invoke(store,new object[]{"ds-pro"});
+        p.GetType().GetProperty("key").SetValue(p,token);
+        storeType.GetMethod("Write",flags).Invoke(store,new object[]{"ds-pro",p});
+        var chat = assembly.GetType("CadAssistant.ChatController", true);
+        var handler = new ProSmoke();
+        var json = new JavaScriptSerializer();
+        string events = "";
+        var done = new TaskCompletionSource<bool>();
+        Action<string,object> send = (name,value) => {
+            var record = json.Serialize(value);
+            events += record;
+            if (record.Contains("\"done\":true")) done.TrySetResult(true);
+        };
+        using (var client = new HttpClient(handler))
+        using (var controller = (IDisposable)Activator.CreateInstance(chat,flags,null,new object[]{root,send,client},null))
+        {
+            chat.GetMethod("Receive",flags).Invoke(controller,new object[]{
+                "{\"id\":1,\"model\":\"ds-pro\",\"contextId\":\"ds-pro\",\"lines\":[{\"role\":\"user\",\"content\":\"user-question\"}]}"});
+            if (await Task.WhenAny(done.Task,Task.Delay(3000)) != done.Task ||
+                handler.calls != 3 || !events.Contains("example.org/doc") || !events.Contains("pro-answer") ||
+                events.Contains("private-reasoning") || events.Contains("unsafe") || events.Contains(token))
+                throw new Exception("Pro fixture failed after " + handler.calls + " requests: " + events);
+        }
+        Console.WriteLine("PASS DeepSeek Pro: split tool call, fixed search URL, source filter and follow-up answer");
     }
 }

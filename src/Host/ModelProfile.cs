@@ -13,6 +13,7 @@ namespace CadAssistant
         public string protocol { get; set; } = "chat";
         public string auth { get; set; } = "auto";
         public bool exact { get; set; }
+        public bool webSearch { get; set; } = true;
         public bool stream { get; set; } = true;
         public int timeout { get; set; } = 120;
         public int? maxTokens { get; set; }
@@ -48,7 +49,7 @@ namespace CadAssistant
                 || temperature < 0 || temperature > (protocol == "anthropic" ? 1 : 2)
                 || topP <= 0 || topP > 1 || (system ?? "").Length > 16000)
                 throw new InvalidOperationException("请检查高级参数的范围。");
-            if (!new[] {"deepseek","bot","spark","leaf","chip","cube","sun","star"}.Contains(icon)
+            if (!new[] {"deepseek","glm","minimax","kimi","gpt","claude","bot","spark","leaf","chip","cube","sun","star"}.Contains(icon)
                 && (string.IsNullOrEmpty(icon) || icon.Length > 65536 ||
                     !Regex.IsMatch(icon, @"\Adata:image/png;base64,iVBORw0KGgo[A-Za-z0-9+/=]+\z")))
                 throw new InvalidOperationException("图标无效，请重新选择。");

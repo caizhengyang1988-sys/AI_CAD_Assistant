@@ -51,6 +51,9 @@
     <symbol id="i-wrench" viewBox="0 0 24 24"><path d="M14.7 6.4l3 3 3.7-3.7A6 6 0 0 1 14 13.6L6.8 20.8a2.55 2.55 0 0 1-3.6-3.6l7.2-7.2a6 6 0 0 1 7.9-7.4z"/><path d="M5.4 18.6h.1"/></symbol>
     <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.8-7 10-7 10 7 10 7-3.8 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></symbol>
     <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="m3 3 18 18M9 5.4a11 11 0 0 1 3-.4c6 0 10 7 10 7a17 17 0 0 1-3 4M6 7a16 16 0 0 0-4 5s4 7 10 7c2 0 3.5-.5 5-1.2M10 10a3 3 0 0 0 4 4"/></symbol>
+    <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><ellipse cx="12" cy="12" rx="4.3" ry="9.5"/><path d="M3 12h18"/></symbol>
+    <symbol id="i-unlock" viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M7 10V7a5 5 0 0 1 9.8-1.5M12 14v3"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M12 11v5m0-9v.5"/></symbol>
   </defs>
 </svg>
 <div id="app">
@@ -95,9 +98,23 @@
     <div id="model-menu" class="menu" role="menu" aria-label="选择大模型" hidden></div>
     <input id="input-files" type="file" multiple hidden>
   </section>
+  <div id="permission-menu" class="menu" role="menu" aria-label="执行权限" hidden>
+    <div class="menu-label">代码执行权限</div>
+    <button id="permission-confirm" role="menuitemradio" aria-checked="true">
+      <svg><use href="#i-shield"/></svg><span>执行前确认<small>每次运行脚本或代码前都由你确认</small></span><svg class="tick"><use href="#i-tick"/></svg>
+    </button>
+    <button id="permission-full" role="menuitemradio" aria-checked="false">
+      <svg><use href="#i-unlock"/></svg><span>允许完全访问<small>跳过执行确认，代码可修改文档和本地文件。此选择在重启后仍生效。</small></span><svg class="tick"><use href="#i-tick"/></svg>
+    </button>
+  </div>
   <footer>
+    <button id="permission" title="代码执行权限" aria-haspopup="menu" aria-expanded="false" aria-controls="permission-menu">
+      <svg id="permission-icon"><use href="#i-shield"/></svg><span id="permission-label">执行前确认</span><svg><use href="#i-down"/></svg>
+    </button>
+    <div class="footer-right">
     <button id="sw-status" aria-haspopup="dialog" title="配置 SOLIDWORKS 连接与 VBA"><span class="dot"></span><span id="sw-label">未连接SOLIDWORKS</span></button>
-    <button class="info" title="查看文字对话说明"><svg><use href="#i-shield"/></svg>仅文字对话</button>
+    <button class="info" aria-label="使用说明" title="使用说明"><svg><use href="#i-info"/></svg></button>
+    </div>
   </footer>
   <div id="toast" role="status" hidden></div>
   <div id="dropzone" hidden><svg><use href="#i-cube"/></svg>松开以添加附件</div>
@@ -116,6 +133,7 @@
           <input class="control" id="api-name" maxlength="64" placeholder="在模型菜单中显示的名称" autocomplete="off"></div>
       </div>
       <div id="icon-picker" hidden>
+        <div id="brand-choices"></div>
         <div id="icon-choices"></div>
         <button id="icon-import" class="text-action">上传自定义图标</button>
         <small>PNG、JPG、WebP，最大 2 MB</small>
@@ -140,6 +158,11 @@
         <button id="reveal" title="显示新密钥" aria-label="显示新密钥"><svg><use href="#i-eye"/></svg></button>
       </div>
       <label class="check" id="api-delete-row" hidden><input id="api-delete" type="checkbox"> 删除已保存的密钥</label>
+      <label class="search-setting" for="api-web-search">
+        <svg><use href="#i-globe"/></svg>
+        <span>允许联网搜索<small id="search-hint"></small></span>
+        <input type="checkbox" role="switch" id="api-web-search" aria-label="允许联网搜索" aria-describedby="search-hint" checked>
+      </label>
       <details id="advanced">
         <summary><svg><use href="#i-next"/></svg>高级选项<small>鉴权、参数与系统提示词</small></summary>
         <label class="field" for="api-auth">鉴权方式</label>
@@ -205,7 +228,7 @@
     </div>
     <small class="sw-help">填写标准模块中的无参数 Sub 名称，无需括号。</small>
     <label class="check"><input id="sw-unload" type="checkbox" checked> 运行后卸载宏工程</label>
-    <div class="explain"><svg><use href="#i-shield"/></svg><span>仅运行已保存的本地宏。运行前会再次确认，聊天中的示例代码不会自动执行。</span></div>
+    <div id="sw-policy" class="explain"><svg><use href="#i-shield"/></svg><span>每次运行已保存的本地宏前都会请求确认。聊天内容不会自动执行。</span></div>
     <div id="sw-feedback" class="feedback" role="status" hidden></div>
   </div>
   <div class="config-actions">
@@ -220,8 +243,10 @@
   <small>仅保存在此设备上，最多保留 30 个对话。</small>
 </dialog>
 <dialog id="about" aria-labelledby="about-heading">
-  <div class="dialog-title"><h3 id="about-heading">文字对话</h3><button class="icon-btn dismiss" aria-label="关闭说明"><svg><use href="#i-x"/></svg></button></div>
+  <div class="dialog-title"><h3 id="about-heading">使用说明</h3><button class="icon-btn dismiss" aria-label="关闭说明"><svg><use href="#i-x"/></svg></button></div>
   <p>发送时，当前文字及此对话中同一模型配置下最近的完整问答会发往已选服务。模型之间不共享上下文。对话不会调用 SOLIDWORKS 或执行宏。</p>
+  <p>联网开关按模型保存。开启时，服务可根据问题搜索公开网页，可能产生额外费用。点击回复下的来源可复制网址。</p>
+  <p>左下角管理执行权限。完全访问会跳过执行前的确认，请仅在信任代码的情况下开启。右下角可连接 SOLIDWORKS 并手动运行已保存的宏。</p>
   <p>附件只记录名称、大小和时间，不上传文件。可在历史对话中删除相应记录。</p>
   <small>Enter 发送 · Shift + Enter 换行 · Esc 关闭菜单或停止</small>
 </dialog>

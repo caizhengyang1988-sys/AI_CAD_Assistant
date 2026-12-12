@@ -20,7 +20,7 @@ namespace CadAssistant
         internal ChatError(string message) : base(message) { }
     }
 
-    // Text only. The model cannot supply a tool call, CAD action or network destination.
+    // Chat messages never select a CAD operation or an HTTP destination.
     internal static class ChatProtocol
     {
         internal static string Url(Profile p)
@@ -101,7 +101,7 @@ namespace CadAssistant
             return data;
         }
 
-        internal static HttpRequestMessage Request(Profile p, ChatLine[] lines, bool probe)
+        internal static HttpRequestMessage Request(Profile p, ChatLine[] lines, bool probe, WebSearch search, object[] continuation = null)
         {
             p.Validate();
             var o = p.options;
@@ -120,23 +120,32 @@ namespace CadAssistant
             if (o.protocol == "anthropic") request.Headers.Add("anthropic-version", "2023-06-01");
             request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue(o.stream ? "text/event-stream" : "application/json"));
             request.Headers.ExpectContinue = false;
-            request.Content = new StringContent(new JavaScriptSerializer().Serialize(Body(o, lines, probe)),
+            var body = Body(o, lines, probe);
+            if (continuation == null) search.Configure(body);
+            else
+            {
+                // The tool response is always paired with its original assistant call.
+                // Do not advertise additional tools during the final answer.
+                var history = (IEnumerable<ChatLine>)body["messages"];
+                body["messages"] = history.Cast<object>().Concat(continuation).ToArray();
+            }
+            request.Content = new StringContent(new JavaScriptSerializer().Serialize(body),
                 Encoding.UTF8, "application/json");
             return request;
         }
 
-        private static object Get(object obj, string key)
+        internal static object Get(object obj, string key)
         {
             return obj is Map m && m.TryGetValue(key, out object item) ? item : null;
         }
-        private static object[] Items(object obj) => obj as object[] ?? Array.Empty<object>();
-        private static string Text(object obj, string key) => Get(obj,key) as string ?? "";
+        internal static object[] Items(object obj) => obj as object[] ?? Array.Empty<object>();
+        internal static string Text(object obj, string key) => Get(obj,key) as string ?? "";
         private static string Blocks(object items) => string.Concat(Items(items)
             .Where(x => Text(x,"type") == "text" || Text(x,"type") == "output_text")
             .Select(x => Text(x,"text")));
 
         // Only public answer text is forwarded. Never render tool arguments or reasoning deltas.
-        internal static string Decode(string protocol, string raw, out bool done, out string warning)
+        internal static string Decode(string protocol, string raw, WebSearch search, out bool done, out string warning)
         {
             done = false;
             warning = null;
@@ -148,6 +157,7 @@ namespace CadAssistant
             var type = Text(obj,"type");
             if (Get(obj,"error") != null || type == "error" || type == "response.failed")
                 throw new ChatError("服务端返回错误，请检查模型 ID、权限及参数。");
+            search.Observe(obj);
             if (protocol == "anthropic")
             {
                 if (type == "message_stop") done = true;
@@ -175,7 +185,9 @@ namespace CadAssistant
             }
             object first = Items(Get(obj, "choices")).FirstOrDefault();
             if (Text(first,"finish_reason") == "length") warning = "回答达到长度限制，请增大输出上限。";
-            if (Text(first,"finish_reason") == "stop") done = true;
+            if (Text(first,"finish_reason") == "tool_calls" && !search.Requested)
+                throw new ChatError("服务返回了未启用的工具调用，本次未执行。");
+            if (Text(first,"finish_reason") == "stop" || Text(first,"finish_reason") == "tool_calls") done = true;
             var payload = Get(first, "delta") ?? Get(first, "message");
             var content = Get(payload, "content");
             return content as string ?? (content is object[] ? Blocks(content) : Text(payload,"refusal"));

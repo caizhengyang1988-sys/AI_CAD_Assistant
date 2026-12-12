@@ -42,7 +42,7 @@ namespace CadAssistant
 
         private string PathFor(string id)
         {
-            if (id != "solidworks" && !IsModelId(id))
+            if (id != "solidworks" && id != "permissions" && !IsModelId(id))
                 throw new InvalidOperationException("未知的配置项。");
             return Path.Combine(directory, id + ".dat");
         }
@@ -165,6 +165,9 @@ namespace CadAssistant
             Write(id, profile);
             return profile.View(id);
         }
+
+        internal ExecutionPolicy Permissions() => Load<ExecutionPolicy>("permissions");
+        internal void SavePermissions(ExecutionPolicy value) => Write("permissions", value);
 
         internal MacroConfig Macro() => Load<MacroConfig>("solidworks");
         internal void SaveMacro(MacroConfig macro) { macro.Validate(); Write("solidworks", macro); }

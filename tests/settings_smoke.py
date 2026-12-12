@@ -18,6 +18,7 @@ window.cancelled = [];
 let saved = {path:'',module:'Module1',procedure:'main',unload:true};
 const status = {connected:false,pid:345,revision:'31.5.0'};
 window.events = [];
+let permission = {fullAccess:false};
 window.receive = (type, value) => listeners.forEach(cb => cb({data:structuredClone({type,value})}));
 window.chrome.webview = {
   addEventListener(type,cb){listeners.push(cb);},
@@ -49,6 +50,8 @@ window.chrome.webview = {
         else profiles.push(result);
       } else result = profiles;
     } else switch (op) {
+      case 'permission.read':result=permission;break;
+      case 'permission.set':result=permission={fullAccess:req.mode==='full'};break;
       case 'sw.read':result={config:saved,status}; break;
       case 'sw.connect':status.connected=true;result=status; break;
       case 'sw.disconnect':status.connected=false;result=status; break;
@@ -79,6 +82,20 @@ def verify(browser, width=548, height=815):
             page.screenshot(path=str(Path(os.environ['CAPTURE_DIR']) / (str(width) + name + '.png')))
 
     expect(el('#sw-label')).to_have_text('未连接SOLIDWORKS')
+    expect(el('#permission-label')).to_have_text('执行前确认')
+    el('#permission').click()
+    expect(el('#permission-menu button')).to_have_count(2)
+    page.keyboard.press('ArrowDown')
+    page.keyboard.press('Enter')
+    expect(el('#permission-label')).to_have_text('允许完全访问')
+    el('#sw-status').click()
+    expect(el('#sw-policy')).to_contain_text('不再请求确认')
+    page.keyboard.press('Escape')
+    el('#permission').click()
+    el('#permission-confirm').click()
+    expect(el('#permission-label')).to_have_text('执行前确认')
+    assert 'sw.run' not in page.evaluate('events')
+    assert page.evaluate("document.querySelector('footer').scrollWidth <= innerWidth")
     el('#model').click()
     expect(el('.configure')).to_have_count(2)
     shot('menu')
@@ -86,6 +103,13 @@ def verify(browser, width=548, height=815):
     expect(el('.configure').first).to_be_focused()
     el('.configure').nth(1).click()
     expect(el('#api-model')).to_have_value('deepseek-v4-pro')
+    expect(el('#api-web-search')).to_be_checked()
+    el('#api-web-search').uncheck()
+    expect(el('#search-hint')).to_contain_text('不请求联网工具')
+    el('#icon-button').click()
+    expect(el('#brand-choices button')).to_have_count(6)
+    page.wait_for_function("Array.from(document.querySelectorAll('#brand-choices img')).filter(i=>i.naturalWidth>0).length===6")
+    el('#brand-choices button[title="Claude"]').click()
     expect(el('#model-name')).to_have_text('DeepSeek V4.1 Flash')
     el('#api-url').fill('ftp://invalid.example')
     el('#api-save').click()
@@ -106,6 +130,8 @@ def verify(browser, width=548, height=815):
     page.keyboard.press('Escape')
     el('#model').click()
     el('.configure').nth(1).click()
+    expect(el('#api-web-search')).not_to_be_checked()
+    expect(el('#icon-button img')).to_have_attribute('src','claude.png')
     expect(el('#api-url')).to_have_value('https://api.example.com/v1')
     expect(el('#api-key')).to_have_value('')
     expect(el('#api-state')).to_have_text('已配置')
@@ -124,11 +150,12 @@ def verify(browser, width=548, height=815):
     el('#model').click()
     expect(el('#model-menu > button:last-child')).to_have_text('新增')
     el('#new-model').click()
+    expect(el('#api-web-search')).to_be_checked()
     el('#api-name').fill('自建模型')
     el('#api-model').fill('custom-v1')
     el('#api-url').fill('http://localhost:8080')
     el('#icon-button').click()
-    el('#icon-choices button').nth(2).click()
+    el('#icon-choices button[title="星芒"]').click()
     el('#advanced summary').click()
     el('#api-thinking').select_option('high')
     expect(el('#api-temperature')).to_be_disabled()
