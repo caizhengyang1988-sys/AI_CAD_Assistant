@@ -32,8 +32,8 @@ window.CadPlatform = (() => {
     bridge.addEventListener('message', ({data: {type, value}}) => {
       if (type === 'files') onFiles(metadata(value));
       if (type === 'error') toast(value);
-      if (type === 'copied') toast('已复制示例代码');
-      if (type === 'saved' && value) toast('已导出演示记录');
+      if (type === 'copied') toast('已复制');
+      if (type === 'saved' && value) toast('已导出对话记录');
       if (type === 'pin') {
         byId('pin').setAttribute('aria-pressed', String(value));
         byId('pin').title = value ? '取消置顶' : '窗口置顶';
@@ -55,7 +55,7 @@ window.CadPlatform = (() => {
 
   async function copy(value, toast) {
     if (bridge) return send('copy', value);
-    try { await navigator.clipboard.writeText(value); toast('已复制示例代码'); }
+    try { await navigator.clipboard.writeText(value); toast('已复制'); }
     catch { toast('当前浏览器限制了剪贴板，请手动复制'); }
   }
 
@@ -64,7 +64,7 @@ window.CadPlatform = (() => {
     const blob = new Blob(['\ufeff', text], {type:'text/plain;charset=utf-8'});
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = 'AI建模助手-演示记录.txt';
+    a.download = 'AI建模助手-对话记录.txt';
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }

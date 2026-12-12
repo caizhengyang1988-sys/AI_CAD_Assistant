@@ -35,8 +35,8 @@ namespace CadAssistant
         {
             using (var dialog = new SaveFileDialog
             {
-                Title = "导出演示记录", DefaultExt = "txt", AddExtension = true,
-                Filter = "文本文件 (*.txt)|*.txt", FileName = "AI建模助手-演示记录.txt",
+                Title = "导出对话记录", DefaultExt = "txt", AddExtension = true,
+                Filter = "文本文件 (*.txt)|*.txt", FileName = "AI建模助手-对话记录.txt",
                 RestoreDirectory = true, OverwritePrompt = true
             })
             {

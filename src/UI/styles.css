@@ -104,7 +104,6 @@ summary svg { width:18px; height:18px; color:#09916a }
 summary svg:last-child { width:15px; margin-left:auto; color:#899eb9 }
 details[open] summary svg:last-child { transform:rotate(90deg) }
 details p { color:#4d6485; border-left:2px solid #c2d8ff; white-space:pre-wrap; padding-left:14px; margin:3px 0 10px 8px; font-size:15px; line-height:1.7 }
-.running summary { color:var(--accent) }
 .spinner { width:17px; height:17px; border:2px solid #d5e4ff; border-top-color:#285ff2; border-radius:50%; animation:spin .8s linear infinite; flex-shrink:0 }
 @keyframes spin { to { transform:rotate(360deg) } }
 .snippet { margin:9px 0 14px; border-radius:11px; overflow:hidden; border:1px solid #dbe4f0; background:#f6f8fc }
@@ -114,15 +113,7 @@ details p { color:#4d6485; border-left:2px solid #c2d8ff; white-space:pre-wrap; 
 .code-head button { width:29px; height:29px }
 .code-head button svg { width:17px }
 pre { max-height:34vh; overflow:auto; padding:11px 8px; font:14px/1.68 Consolas, "Cascadia Mono", monospace; color:#2c4872; counter-reset:ln }
-pre div:before { counter-increment:ln; content:counter(ln); display:inline-block; width:24px; padding-right:12px; text-align:right; color:#90a0b6; font-size:12px; user-select:none }
-pre .keyword { color:#813acf }
-pre .string { color:#00805c }
-pre .comment { color:#5a7790 }
-.note { color:#2c4772; background:#f0f5ff; padding:13px; border-radius:12px; display:flex; gap:10px; font-size:15px; line-height:1.75 }
-.note>svg { color:var(--accent); margin-top:3px }
-.outcome { border-top:1px solid var(--line); margin-top:10px; padding-top:15px }
-.outcome p,.answer { white-space:pre-wrap; font-size:16px; line-height:1.75; margin-top:7px }
-.outcome small { display:block; padding-top:7px }
+.answer { white-space:pre-wrap; font-size:16px; line-height:1.75; margin-top:7px }
 .actions { display:flex; gap:9px; margin-top:12px; flex-wrap:wrap }
 .action { padding:7px 14px; font-size:14px; color:#426083; background:white; border:1px solid #d6dfec }
 .action.primary { color:#225adc; background:#edf4ff; border-color:#d1e3ff }
@@ -200,7 +191,6 @@ dialog.config[open] { display:flex; flex-direction:column }
 .config-body { padding:19px 22px; overflow:auto; min-height:0 }
 .config .field { display:block; font-size:14px; font-weight:600; margin:17px 0 8px }
 .field-head { display:flex; align-items:baseline; justify-content:space-between }
-.model-identity { display:flex; align-items:center; gap:10px; color:#25436b; font-weight:600; font-size:16px }
 .config .control { border:1px solid #cbd6e3; background:#fff; border-radius:8px; height:40px; width:100%; padding:0 11px; font:14.5px "Segoe UI","Microsoft YaHei UI","Noto Sans CJK SC",sans-serif; color:#23395b; outline:none; min-width:0 }
 .config .control:focus { border-color:#5888ef; box-shadow:0 0 0 3px #407bff11 }
 .config .control:disabled { background:#f6f8fb }
@@ -244,3 +234,51 @@ dialog.config[open] { display:flex; flex-direction:column }
   .sw-row b { font-size:13px }
   .sw-row small { margin-left:0 }
 }
+
+/* Model profiles and text chat */
+.model-logo { flex:none; object-fit:contain }
+.model-logo.custom { border-radius:5px }
+.badge { display:inline-grid; place-items:center; border-radius:7px; color:white; background:#326bed }
+.badge.spark { background:#7751cf }
+.badge.cube { background:#3e5483 }
+.badge.chip { background:#16878b }
+.badge.leaf { background:#229261 }
+.badge.sun { background:#dd722d }
+.badge.star { background:#bf4980 }
+.badge svg,.menu .badge svg { width:76%; height:76%; stroke-width:1.85 }
+.option-name,.author { overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
+#new-model { color:var(--accent); margin-top:5px; padding:10px 12px; gap:10px }
+#new-model:not(:hover) { border-radius:0; box-shadow:0 -1px var(--line) }
+#api-fields { border:0; margin:0; padding:0; min-width:0 }
+#api-dialog .field { margin:12px 0 6px }
+.identity { display:flex; align-items:end; gap:10px }
+.identity div { flex:1; min-width:0 }
+#api-dialog .identity .field { margin-top:0 }
+#icon-button { border:1px solid #cbd6e3; height:40px; padding:0 9px; gap:5px }
+#icon-button>svg { width:14px }
+#icon-picker { margin-top:10px; padding:9px; border-radius:10px; background:#f5f8fc }
+#icon-picker small { font-size:12px }
+#icon-choices { display:flex; flex-wrap:wrap; gap:4px }
+#icon-choices button[aria-pressed=true] { background:#deeaff; outline:1px solid #81a8fa }
+.inline-check { display:flex; align-items:center; gap:5px; color:var(--text); font-size:13px; cursor:pointer }
+#url-preview,#sampling-help,#api-note { display:block; font-size:12px; margin-top:6px; overflow-wrap:anywhere; color:#657794; user-select:text }
+#url-preview.warning { color:#ae4c15 }
+#advanced { margin:14px 0 8px; padding-top:6px; border-top:1px solid var(--line) }
+#advanced summary { font-size:14px; font-weight:600; gap:5px; color:#254880 }
+#advanced summary svg { width:16px; color:inherit }
+#advanced[open] summary svg { transform:rotate(90deg) }
+#advanced summary small { font-weight:400; max-width:62%; font-size:12px; margin-left:auto }
+#api-system { height:80px; padding-block:8px; line-height:1.55; resize:vertical }
+#api-feedback { flex:none; margin:0; padding:10px 20px; background:#f3f7fd; max-height:20vh; overflow:auto }
+#api-feedback.error,.chat-error { color:#ad3245; background:#fff1f2 }
+#api-feedback.success { background:#eef9f4 }
+#local-files { display:block; margin:0 0 8px 3px; font-size:12px }
+.turn+.turn { margin-top:32px }
+.who .icon-btn { width:28px; height:28px }
+.who .icon-btn svg { width:16px; height:16px }
+.author { min-width:0; flex:1 }
+.who small { flex:none }
+.answer:empty { display:none }
+.answer .spinner { display:inline-block; vertical-align:middle; margin-right:8px }
+.answer code { background:#edf2f9; border-radius:4px; padding:2px 4px; font:0.92em Consolas, monospace }
+.chat-error { padding:11px 14px; font-size:14px; border-radius:9px; margin:10px 0; line-height:1.7 }

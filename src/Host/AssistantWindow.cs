@@ -14,6 +14,7 @@ namespace CadAssistant
         private readonly WebView2 view = new WebView2 { Dock = DockStyle.Fill, DefaultBackgroundColor = Color.White };
         private readonly JavaScriptSerializer serializer = new JavaScriptSerializer();
         private readonly SettingsController settings;
+        private readonly ChatController chat;
         private readonly string dataRoot;
         private int frame;
         private bool showingDialog;
@@ -35,7 +36,8 @@ namespace CadAssistant
             Text = "AI 建模助手";
             dataRoot = root;
             settings = new SettingsController(this, Reply, dataRoot);
-            FormClosed += (_, __) => settings.Dispose();
+            chat = new ChatController(dataRoot, Reply);
+            FormClosed += (_, __) => { chat.Dispose(); settings.Dispose(); };
             Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
             TopMost = true;
             FormBorderStyle = FormBorderStyle.None;
@@ -157,6 +159,8 @@ namespace CadAssistant
                     case "close": Close(); break;
                     case "pin": TopMost = !TopMost; Reply("pin", TopMost); break;
                     case "ready": Reply("pin", TopMost); break;
+                    case "chat": chat.Receive(cmd.value); break;
+                    case "cancelChat": chat.Cancel(cmd.value); break;
                     case "settings": settings.Receive(cmd.value); break;
                     case "pick":
                         showingDialog = true;

@@ -10,14 +10,10 @@ namespace CadAssistant
     // A closed set of requests from the local UI, with no arbitrary COM dispatch.
     internal sealed class SettingsController : IDisposable
     {
-        private sealed class Request
+        private sealed class Request : ModelInput
         {
             public int id { get; set; }
             public string op { get; set; }
-            public string model { get; set; }
-            public string endpoint { get; set; }
-            public string key { get; set; }
-            public bool deleteKey { get; set; }
             public string module { get; set; }
             public string procedure { get; set; }
             public bool unload { get; set; }
@@ -89,9 +85,9 @@ namespace CadAssistant
         {
             switch (r.op)
             {
-                case "model.read": return settings.Model(r.model).View();
-                case "model.save": return settings.SaveModel(r.model, r.endpoint, r.key, r.deleteKey).View();
-                case "model.clear": settings.ClearModel(r.model); return new Profile().View();
+                case "model.list": return settings.Catalog();
+                case "model.save": return settings.SaveModel(r);
+                case "model.clear": settings.ClearModel(r.model); return settings.Catalog();
                 case "sw.read":
                     draft = settings.Macro();
                     return new { config = draft, status = await sw.Refresh() };

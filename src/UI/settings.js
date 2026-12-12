@@ -1,12 +1,9 @@
-// Configuration is independent from chat history and the preview provider.
+// Native settings bridge and independent SOLIDWORKS panel.
 window.SettingsUI = (() => {
   const $ = id => document.getElementById(id);
   const bridge = window.chrome?.webview;
-  const modelIds = ['ds-flash', 'ds-pro', 'qwen3', 'local'];
   const pending = new Map();
-  const mock = new Map();
-  let counter = 0, notify, model, profile, clearPending = false;
-  let online = false, swBusy = false, saved = null, editing = false;
+  let counter = 0, notify, online = false, swBusy = false, saved = null;
 
   function updateStatus(status) {
     online = !!status.connected;
@@ -36,14 +33,9 @@ window.SettingsUI = (() => {
   });
   async function request(op, args = {}) {
     if (!bridge) {
-      // Browser layout preview keeps only the URL and an indicator until reload.
       if (op === 'sw.read') return {config:{path:'',module:'Module1',procedure:'main',unload:true},
         status:{connected:false}};
-      if (op.startsWith('sw.')) throw new Error('请在 Windows 桌面程序中连接 SOLIDWORKS。');
-      if (op === 'model.save') mock.set(args.model, {endpoint:args.endpoint,
-        hasKey:!args.deleteKey && !!(args.key || mock.get(args.model)?.hasKey)});
-      if (op === 'model.clear') mock.delete(args.model);
-      return mock.get(args.model) || {endpoint:'', hasKey:false};
+      throw new Error('请在 Windows 桌面程序中连接 SOLIDWORKS。');
     }
     return new Promise((resolve, reject) => {
       const id = ++counter;
@@ -60,82 +52,6 @@ window.SettingsUI = (() => {
     el.hidden = !text;
     if (text && el.closest('dialog').open) el.scrollIntoView({block:'nearest'});
   }
-  function reveal(show) {
-    $('api-key').type = show ? 'text' : 'password';
-    $('reveal').replaceChildren(Views.icon(show ? 'eye-off' : 'eye'));
-    $('reveal').title = show ? '隐藏新密钥' : '显示新密钥';
-    $('reveal').setAttribute('aria-label', $('reveal').title);
-  }
-  function clearPrompt() {
-    clearPending = false;
-    $('api-state').textContent = $('api-delete').checked ? '待删除' : $('api-key').value.trim() ?
-      '待保存' : profile.hasKey ? '已配置' : '未配置';
-    $('api-clear').textContent = '清除配置';
-    feedback('api');
-  }
-  function fillApi(data) {
-    profile = data;
-    $('api-url').value = data.endpoint;
-    $('api-key').value = '';
-    $('api-key').disabled = $('reveal').disabled = false;
-    $('api-key').placeholder = data.hasKey ? '留空保留已保存的密钥' : '输入密钥，无需鉴权时可留空';
-    $('api-state').textContent = data.hasKey ? '已配置' : '未配置';
-    $('api-delete-row').hidden = !data.hasKey;
-    $('api-delete').checked = false;
-    $('api-clear').hidden = !(data.endpoint || data.hasKey);
-    reveal(false);
-    clearPrompt();
-  }
-  async function showModel(name, index) {
-    if (editing) return;
-    model = modelIds[index];
-    $('toast').hidden = true;
-    $('api-model').replaceChildren(Views.modelIcon(name), name);
-    fillApi({endpoint:'',hasKey:false});
-    $('api-save').disabled = true;
-    $('api-dialog').showModal();
-    const selected = model;
-    try {
-      const data = await request('model.read', {model});
-      if (!$('api-dialog').open || model !== selected) return;
-      fillApi(data);
-      $('api-save').disabled = false;
-      $('api-url').focus();
-    } catch (e) { feedback('api', e.message, 'error'); }
-  }
-
-  async function saveApi(remove = false) {
-    if (editing || $('api-save').disabled) return;
-    const endpoint = $('api-url').value.trim();
-    const key = $('api-key').value.trim();
-    const deleteKey = $('api-delete').checked;
-    if (!remove) {
-      let url;
-      try { url = new URL(endpoint); } catch { /* displayed below */ }
-      if (!url || !/^https?:\/\//i.test(endpoint) || url.username || url.password ||
-          /[\s?#\\]/.test(endpoint)) {
-        feedback('api','请输入 HTTP(S) 地址，不含账号、密码和查询参数。','error');
-        $('api-url').focus();
-        return;
-      }
-      if (profile.hasKey && profile.endpoint !== endpoint && !deleteKey && !key) {
-        feedback('api','更换地址时，请重新输入密钥或勾选删除原密钥。','error');
-        return;
-      }
-    }
-    editing = true;
-    $('api-save').disabled = $('api-clear').disabled = true;
-    try {
-      await request(remove ? 'model.clear' : 'model.save', remove ? {model} : {model, endpoint, key, deleteKey});
-      $('api-dialog').close();
-      notify(remove ? '模型配置已清除' : bridge ? '已保存模型配置' : '仅预览本次设置，未保存密钥');
-    } catch (e) { feedback('api',e.message,'error'); }
-    finally {
-      editing = false;
-      $('api-save').disabled = $('api-clear').disabled = false;
-    }
-  }
-
   const entry = () => ({module:$('sw-module').value.trim(),procedure:$('sw-procedure').value.trim(),
     unload:$('sw-unload').checked});
   function syncSw() {
@@ -201,28 +117,6 @@ window.SettingsUI = (() => {
 
   function start(toast) {
     notify = toast;
-    if (!bridge) $('api-note').textContent = '浏览器仅供预览，请勿输入真实密钥。请在 Windows 程序中保存配置。';
-    $('api-save').onclick = () => saveApi();
-    $('api-clear').onclick = () => {
-      if (clearPending) return saveApi(true);
-      clearPending = true;
-      $('api-clear').textContent = '确认清除';
-      feedback('api','再次点击将删除此模型的地址和密钥。','error');
-    };
-    for (const id of ['api-url','api-key']) {
-      $(id).oninput = clearPrompt;
-      $(id).onkeydown = e => {
-        if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); saveApi(); }
-      };
-    }
-    $('api-delete').onchange = () => {
-      $('api-key').value = '';
-      clearPrompt();
-      $('api-key').disabled = $('reveal').disabled = $('api-delete').checked;
-      reveal(false);
-    };
-    $('api-dialog').onclose = () => { $('api-key').value = ''; reveal(false); };
-    $('reveal').onclick = () => reveal($('api-key').type === 'password');
     $('sw-status').onclick = () => {
       $('toast').hidden = true;
       $('sw-dialog').showModal();
@@ -240,5 +134,5 @@ window.SettingsUI = (() => {
       feedback('sw');
     };
   }
-  return {showModel, start};
+  return {request, start};
 })();

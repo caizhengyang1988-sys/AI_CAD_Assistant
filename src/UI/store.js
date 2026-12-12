@@ -1,20 +1,24 @@
-// A session owns its composer, an optional pending plan and its turns.
+// A session owns its composer, its turns.
 window.ChatStore = function(models, warn) {
   const key = 'cad-assistant.sessions.v1';
   const blank = model => ({
-    id: crypto.randomUUID(), model, draft:'', files:[], turns:[], pending:null, updated:Date.now()
+    id: crypto.randomUUID(), model, draft:'', files:[], turns:[], updated:Date.now()
   });
+  const legacy = {'DeepSeek V4.1 Flash':'ds-flash', 'DeepSeek V4.1 Pro':'ds-pro',
+    'Qwen3':'qwen3', '本地模型':'local'};
+  const resolve = key => models.includes(key) ? key : models.includes(legacy[key]) ? legacy[key] : models[0];
   let sessions = [], active;
   try {
     const data = JSON.parse(localStorage.getItem(key) || '{}');
     sessions = (data.sessions || []).filter(s => Array.isArray(s.turns) && Array.isArray(s.files));
     for (const s of sessions) {
-      if (!models.includes(s.model)) s.model = models[0];
+      s.model = resolve(s.model);
+      delete s.pending;
       for (const t of s.turns) {
         if (t.state === 'running') t.state = 'stopped';
       }
     }
-    active = sessions.find(s => s.id === data.active) || blank(models.includes(data.model) ? data.model : models[0]);
+    active = sessions.find(s => s.id === data.active) || blank(resolve(data.model));
   } catch {
     sessions = [];
     active = blank(models[0]);

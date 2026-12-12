@@ -8,15 +8,6 @@ using System.Web.Script.Serialization;
 
 namespace CadAssistant
 {
-    internal sealed class Profile
-    {
-        public string endpoint { get; set; } = "";
-        public string key { get; set; } = "";
-
-        // Do not serialize the stored credential to the web layer.
-        public object View() => new { endpoint, hasKey = !string.IsNullOrEmpty(key) };
-    }
-
     internal sealed class MacroConfig
     {
         public string path { get; set; } = "";
@@ -51,7 +42,7 @@ namespace CadAssistant
 
         private string PathFor(string id)
         {
-            if (id != "solidworks" && id != "ds-flash" && id != "ds-pro" && id != "qwen3" && id != "local")
+            if (id != "solidworks" && !IsModelId(id))
                 throw new InvalidOperationException("未知的配置项。");
             return Path.Combine(directory, id + ".dat");
         }
@@ -86,42 +77,71 @@ namespace CadAssistant
             }
         }
 
-        private static void CheckModel(string id)
-        {
-            if (id == "solidworks") throw new InvalidOperationException("无效的模型。");
-        }
+        private static bool Preset(string id) => id == "ds-flash" || id == "ds-pro";
+
+        private static bool IsModelId(string id) => Preset(id) || id == "qwen3" || id == "local"
+            || Regex.IsMatch(id ?? "", @"\Am-[0-9a-f]{32}\z");
 
         internal Profile Model(string id)
         {
-            CheckModel(id);
-            return Load<Profile>(id);
+            if (!IsModelId(id)) throw new InvalidOperationException("未知的模型。");
+            if (!Preset(id) && !File.Exists(PathFor(id))) throw new InvalidOperationException("模型已删除，请重新选择。");
+            var profile = Load<Profile>(id);
+            profile.options = profile.options ?? ModelOptions.Defaults(id);
+            if (Preset(id) && string.IsNullOrWhiteSpace(profile.endpoint))
+                profile.endpoint = "https://api.deepseek.com";
+            profile.contextId = profile.contextId ?? id;
+            return profile;
+        }
+
+        internal object[] Catalog()
+        {
+            var items = new System.Collections.Generic.List<object>();
+            foreach (var id in new[] { "ds-flash", "ds-pro" }) items.Add(Model(id).View(id));
+            if (Directory.Exists(directory))
+            {
+                var ids = Directory.EnumerateFiles(directory, "*.dat").Select(Path.GetFileNameWithoutExtension)
+                    .Where(id => IsModelId(id) && !Preset(id));
+                items.AddRange(ids.Select(id => new { id, p = Model(id) }).OrderBy(x => x.p.created)
+                    .Select(x => x.p.View(x.id)));
+            }
+            return items.ToArray();
         }
 
         internal void ClearModel(string id)
         {
-            CheckModel(id);
-            string path = PathFor(id);
-            if (File.Exists(path)) File.Delete(path);
+            if (!IsModelId(id)) throw new InvalidOperationException("未知的模型。");
+            File.Delete(PathFor(id));
         }
 
-        internal Profile SaveModel(string id, string endpoint, string newKey, bool deleteKey)
+        // Testing an edited configuration is transient. Credentials are never
+        // carried over to a changed endpoint without an explicit replacement.
+        internal Profile Prepare(ModelInput input)
         {
-            endpoint = (endpoint ?? "").Trim();
-            newKey = (newKey ?? "").Trim();
-            if (endpoint.Length > 2048 || endpoint.Any(char.IsWhiteSpace) || endpoint.Contains("\\")
-                || !Uri.TryCreate(endpoint, UriKind.Absolute, out Uri url)
-                || (url.Scheme != "https" && url.Scheme != "http") || url.Host.Length == 0
-                || url.UserInfo.Length != 0 || url.Query.Length != 0 || url.Fragment.Length != 0)
-                throw new InvalidOperationException("请输入有效的 HTTP(S) 地址，不含查询参数、账号或密码。");
-            if (newKey.Length > 8192 || newKey.Any(char.IsControl))
-                throw new InvalidOperationException("请检查 API Key 的长度和格式。");
-            var old = Model(id);
-            if (!deleteKey && newKey.Length == 0 && old.key.Length > 0 && old.endpoint != endpoint)
-                throw new InvalidOperationException("修改 API 地址时，请重新输入密钥或勾选删除原密钥。");
-            var profile = new Profile { endpoint = endpoint,
-                key = deleteKey ? "" : newKey.Length > 0 ? newKey : old.key };
+            var old = string.IsNullOrEmpty(input.model) ? new Profile() : Model(input.model);
+            string address = (input.endpoint ?? "").Trim();
+            string key = (input.key ?? "").Trim();
+            if (key.Length == 0 && !input.deleteKey && old.key.Length > 0)
+            {
+                if (old.endpoint != address)
+                    throw new InvalidOperationException("更换地址时，请重新输入密钥或勾选删除旧密钥。");
+                key = old.key;
+            }
+            var next = new Profile { endpoint = address, key = input.deleteKey ? "" : key, options = input.options,
+                created = old.created == 0 ? DateTime.UtcNow.Ticks : old.created };
+            next.Validate();
+            bool same = old.endpoint == next.endpoint && old.options?.modelId == next.options.modelId
+                && old.options?.protocol == next.options.protocol && old.options?.exact == next.options.exact;
+            next.contextId = same ? old.contextId : Guid.NewGuid().ToString("N");
+            return next;
+        }
+
+        internal object SaveModel(ModelInput input)
+        {
+            var profile = Prepare(input);
+            string id = string.IsNullOrEmpty(input.model) ? "m-" + Guid.NewGuid().ToString("N") : input.model;
             Write(id, profile);
-            return profile;
+            return profile.View(id);
         }
 
         internal MacroConfig Macro() => Load<MacroConfig>("solidworks");

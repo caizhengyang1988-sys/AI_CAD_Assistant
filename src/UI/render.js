@@ -50,77 +50,64 @@ window.Views = (() => {
     if (remove) box.append(tool('移除 ' + file.name, 'x', remove));
     return box;
   }
-  function highlight(line) {
-    const row = node('div');
-    if (line.trim().startsWith("'")) row.append(node('span', 'comment', line));
-    else {
-      for (const s of line.split(/("[^"]*"|\b(?:Public|Private|Option|Explicit|Sub|End|Call|Dim|As|String)\b)/g)) {
-        if (s) row.append(node('span', s.startsWith('"') ? 'string' : /^[A-Za-z]+$/.test(s) ? 'keyword' : '', s));
+  function modelIcon(key) {
+    if (key === 'deepseek') return image('deepseek.svg','model-logo');
+    if (key?.startsWith('data:image/png;base64,')) return image(key,'model-logo custom');
+    const symbols = {bot:'bot', chip:'cpu', cube:'cube', spark:'spark', leaf:'leaf', sun:'sun', star:'star'};
+    const b = node('span','model-logo badge ' + key);
+    b.append(icon(symbols[key] || 'bot'));
+    return b;
+  }
+  function formatted(text, target, copy) {
+    // A small, deliberately non-HTML subset. Links and images are inert.
+    const fence = String.fromCharCode(96).repeat(3);
+    text.split(fence).forEach((part, i) => {
+      if (i % 2) {
+        const match = part.match(/^([a-z0-9_#+.-]{0,24})\s*?\r?\n/i);
+        const content = part.slice(match?.[0].length || 0).replace(/\n$/, '');
+        const box = node('div','snippet');
+        const header = node('div','code-head');
+        header.append(icon('code'),match?.[1] || '代码',node('small'),tool('复制代码','copy',() => copy(content)));
+        box.append(header,node('pre','',content));
+        target.append(box);
+        return;
       }
-    }
-    return row;
-  }
-  function snippet(code, copy) {
-    const block = node('div', 'snippet');
-    const head = node('div', 'code-head');
-    const lines = code.split('\n');
-    head.append(icon('code'), 'Preview.bas', node('small', '', 'VBA · ' + lines.length + ' 行'),
-      tool('复制示例代码', 'copy', () => copy(code)));
-    const pre = node('pre');
-    pre.tabIndex = 0;
-    pre.append(...lines.map(highlight));
-    block.append(head, pre);
-    return block;
-  }
-  function step(item) {
-    const detail = node('details', item.done ? '' : 'running');
-    const summary = node('summary');
-    summary.append(item.done ? icon('done') : node('span','spinner'), item.label,
-      node('small', '', item.tool), icon('next'));
-    detail.append(summary, node('p', '', item.detail));
-    return detail;
+      for (const segment of part.split(/(\*\*[^*\n]+\*\*|\x60[^\x60\n]+\x60)/g)) {
+        if (segment.startsWith('**') && segment.endsWith('**') && segment.length > 4)
+          target.append(node('strong','',segment.slice(2,-2)));
+        else if (segment.startsWith('\x60') && segment.endsWith('\x60') && segment.length > 2)
+          target.append(node('code','',segment.slice(1,-1)));
+        else target.append(segment);
+      }
+    });
   }
   function renderTurn(t, current, events) {
-    const pair = node('article');
-    const user = node('div', 'user');
-    for (const f of t.files) user.append(chip(f));
-    user.append(node('div', 'bubble', t.text));
-    const reply = node('div', 'reply');
-    const who = node('div','who');
-    who.append(image('brand.svg'), 'AI 建模助手', node('small','',t.model));
-    reply.append(who);
-    for (const item of t.steps) if (item.done || t.state === 'running') reply.append(step(item));
-    if (t.code) reply.append(snippet(t.code, events.copy));
-    if (t.body) reply.append(node('div','answer',t.body));
-    if (t.state === 'stopped') reply.append(node('small','','已停止 · 没有修改文件'));
-    if (t.state === 'confirm') {
-      const note = node('div','note');
-      note.append(icon('shield'));
-      if (current) {
-        const body = node('div','', '示例脚本已就绪。输入“确认”继续演示，也可直接修改需求。');
-        const actions = node('div','actions');
-        actions.append(button('确认演示', () => events.respond('确认'), 'action primary'),
-          button('取消', () => events.respond('取消'), 'action'));
-        body.append(actions);
-        note.append(body);
-      } else note.append('示例脚本已就绪。');
-      reply.append(note);
-    }
-    if (t.state === 'result') {
-      const result = node('div', 'outcome');
-      result.append(node('strong','',t.undone ? '已撤销预览' : '已完成修改预览'),
-        node('p','',t.summary), node('small','','仅演示交互，未执行宏或更改实际零件。'));
+    const turn = node('article','turn ' + (t.state === 'answer' ? 'answer-finished' : t.state));
+    const user = node('div','user');
+    user.append(...t.files.map(f => chip(f)),node('div','bubble',t.text));
+    const reply = node('div','reply');
+    const header = node('div','who');
+    const profile = t.profileId && Models.all().find(p => p.id === t.profileId);
+    header.append(profile ? modelIcon(profile.options.icon) : image('brand.svg'),
+      node('span','author',t.model), node('small','', !t.profileId ? '旧版演示' :
+        t.ms ? (t.ms / 1000).toFixed(1) + ' 秒' : ''));
+    if (t.body) header.append(tool('复制回复','copy',() => events.copy(t.body)));
+    if (current && t.state !== 'running') header.append(tool('导出对话','save',events.save));
+    const answer = node('div','answer');
+    if (t.state === 'running') {
+      answer.append(node('span','spinner'),node('small','','正在等待回复…'));
+      answer.setAttribute('aria-busy','true');
+    } else formatted(t.body || t.summary || t.code || '',answer,events.copy);
+    reply.append(header,answer);
+    if (t.state === 'error') reply.append(node('div','chat-error', t.error));
+    if (t.state === 'stopped') reply.append(node('small','','已停止生成'));
+    if (current && ['error','stopped'].includes(t.state)) {
       const actions = node('div','actions');
-      actions.append(button('另存为记录', events.save, 'action primary', 'save'));
-      if (current && !t.undone) actions.append(button('撤销修改', events.undo, 'action', 'undo'));
-      result.append(actions);
-      reply.append(result);
+      actions.append(button('重试',events.retry,'action primary'),button('配置当前模型',events.configure,'action'));
+      reply.append(actions);
     }
-    pair.append(user, reply);
-    return pair;
+    turn.append(user,reply);
+    return turn;
   }
-  function modelIcon(name) {
-    return name.startsWith('DeepSeek') ? image('deepseek.svg','model-logo') : icon('cpu','model-logo');
-  }
-  return {node, button, tool, icon, chip, renderTurn, modelIcon};
+  return {node,icon,button,tool,chip,renderTurn,modelIcon};
 })();

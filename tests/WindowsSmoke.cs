@@ -32,7 +32,7 @@ internal class WindowsSmoke
             int ticks = 0;
             timer.Tick += delegate
             {
-                if (++ticks > 180) { Console.Error.WriteLine("Desktop test timed out."); Environment.Exit(2); }
+                if (++ticks > 300) { Console.Error.WriteLine("Desktop test timed out."); Environment.Exit(2); }
                 var popup = GetLastActivePopup(form.Handle);
                 if (popup == IntPtr.Zero || popup == form.Handle) return;
                 var title = new StringBuilder(256);
@@ -63,28 +63,8 @@ internal class WindowsSmoke
                     if (form.TopMost) throw new Exception("Window bridge did not receive pin event.");
                     Console.WriteLine("PASS Native pin switch");
                     await BridgeSmoke.Run(type.Assembly, root);
-                    await web.ExecuteScriptAsync("document.querySelector('#model').click();" +
-                        "document.querySelector('.configure').click()");
-                    await Task.Delay(450);
-                    if (await web.ExecuteScriptAsync("document.querySelectorAll('.configure').length===4 && " +
-                        "document.querySelector('#api-dialog').open") != "true") throw new Exception("Wrench dialog missing.");
-                    string secret = Guid.NewGuid().ToString("N");
-                    await web.ExecuteScriptAsync("document.querySelector('#api-url').value='https://example.com/v1';" +
-                        "document.querySelector('#api-key').value='" + secret + "';document.querySelector('#api-save').click()");
-                    await Task.Delay(650);
-                    var path = Path.Combine(root, "Settings", "ds-flash.dat");
-                    var bytes = File.ReadAllBytes(path);
-                    if (Encoding.UTF8.GetString(bytes).Contains(secret)) throw new Exception("Plaintext key on disk.");
-                    var clear = System.Security.Cryptography.ProtectedData.Unprotect(bytes, Encoding.UTF8.GetBytes("ds-flash"),
-                        System.Security.Cryptography.DataProtectionScope.CurrentUser);
-                    if (!Encoding.UTF8.GetString(clear).Contains(secret)) throw new Exception("Key not persisted.");
-                    await web.ExecuteScriptAsync("document.querySelector('#model').click();document.querySelector('.configure').click()");
-                    await Task.Delay(450);
-                    if (await web.ExecuteScriptAsync("document.querySelector('#api-key').value==='' && " +
-                        "!document.querySelector('#api-delete-row').hidden && document.querySelector('#api-url').value==='https://example.com/v1' && " +
-                        "!JSON.stringify(localStorage).includes('" + secret + "')") != "true") throw new Exception("Key readback failed.");
-                    Console.WriteLine("PASS WebView model settings use Windows DPAPI without returning the stored key");
-                    await web.ExecuteScriptAsync("document.querySelector('#api-dialog').close();document.querySelector('#sw-status').click()");
+                    using (var fixture = new ChatFixture(web, root)) await fixture.Run();
+                    await web.ExecuteScriptAsync("document.querySelector('#sw-status').click()");
                     await Task.Delay(400);
                     if (await web.ExecuteScriptAsync("document.querySelector('#sw-dialog').open && " +
                         "document.querySelector('#sw-run').disabled && !document.querySelector('#sw-status').classList.contains('online')") != "true")
@@ -96,12 +76,6 @@ internal class WindowsSmoke
                     for (int i = 0; i < 50 && !opened; i++) await Task.Delay(200);
                     if (!opened) throw new Exception("Native open dialog was not detected.");
                     Console.WriteLine("PASS Native file picker opened and cancelled");
-                    await Task.Delay(500);
-                    await web.ExecuteScriptAsync("document.querySelector('#modify').click();document.querySelector('#send').click()");
-                    await Task.Delay(4100);
-                    if (await web.ExecuteScriptAsync("!!document.querySelector('.note .primary')") != "true")
-                        throw new Exception("No confirmation controls.");
-                    Console.WriteLine("PASS Local preview reached confirmation");
                     passed = true;
                 }
                 catch (Exception err) { Console.Error.WriteLine(err.ToString()); }
@@ -111,4 +85,136 @@ internal class WindowsSmoke
             return passed ? 0 : 1;
         }
     }
+}
+
+// The disposable loopback server exercises the production HTTP client with
+// synthetic credentials. It never opens a port on an external interface.
+internal sealed class ChatFixture : IDisposable
+{
+    private readonly System.Net.Sockets.TcpListener listener =
+        new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+    private readonly string token = Guid.NewGuid().ToString("N");
+    private readonly WebView2 web;
+    private readonly string root;
+    private string endpoint;
+    internal ChatFixture(WebView2 view, string folder)
+    {
+        web = view;
+        root = folder;
+        listener.Start();
+        endpoint = "http://127.0.0.1:" + ((System.Net.IPEndPoint)listener.LocalEndpoint).Port + "/v1";
+    }
+
+    private async Task Until(string js, string message)
+    {
+        for (int i = 0; i < 70; ++i)
+        {
+            if (await web.ExecuteScriptAsync(js) == "true") return;
+            await Task.Delay(80);
+        }
+        throw new Exception(message);
+    }
+
+    private async Task Round(string script, string expected, string answer, string contentType,
+        string status, string route, string header, params string[] required)
+    {
+        var incoming = listener.AcceptTcpClientAsync();
+        await web.ExecuteScriptAsync(script);
+        if (await Task.WhenAny(incoming, Task.Delay(4500)) != incoming)
+            throw new Exception("No request to " + route + " for " + expected);
+        using (var client = await incoming)
+        using (var stream = client.GetStream())
+        {
+            var bytes = new byte[65536];
+            int n = 0, end = -1, count = -1;
+            string headers = "";
+            while (end < 0 || n < end + count)
+            {
+                int read = await stream.ReadAsync(bytes, n, bytes.Length - n);
+                if (read == 0) throw new Exception("Incomplete request.");
+                n += read;
+                if (end >= 0) continue;
+                headers = Encoding.ASCII.GetString(bytes, 0, n);
+                end = headers.IndexOf("\r\n\r\n", StringComparison.Ordinal);
+                if (end < 0) continue;
+                end += 4;
+                headers = headers.Substring(0, end);
+                var m = System.Text.RegularExpressions.Regex.Match(headers, "(?i)Content-Length: (\\d+)");
+                count = int.Parse(m.Groups[1].Value);
+            }
+            string body = Encoding.UTF8.GetString(bytes, end, count);
+            if (!headers.StartsWith("POST " + route + " ") || headers.IndexOf(header + token, StringComparison.OrdinalIgnoreCase) < 0 ||
+                body.Contains(token) || body.Contains("sldprt") || body.Contains("tools"))
+                throw new Exception("Request path, authentication or text-only check failed.");
+            foreach (var part in required)
+                if (!body.Contains(part)) throw new Exception("Missing fixture field: " + part);
+            byte[] payload = Encoding.UTF8.GetBytes(answer);
+            var h = Encoding.ASCII.GetBytes("HTTP/1.1 " + status + "\r\nContent-Type: " + contentType +
+                "; charset=utf-8\r\nConnection: close\r\nContent-Length: " + payload.Length + "\r\n\r\n");
+            await stream.WriteAsync(h, 0, h.Length);
+            await stream.WriteAsync(payload, 0, payload.Length);
+        }
+        await Until(expected, "Unexpected render for " + expected);
+    }
+
+    internal async Task Run()
+    {
+        const string chat = "/v1/chat/completions", bearer = "Authorization: Bearer ";
+        const string json = "application/json", ok = "200 OK";
+        const string saved = "!document.querySelector('#api-dialog').open";
+        await web.ExecuteScriptAsync("window.byId = id => document.getElementById(id);" +
+            "window.say = s => {byId('prompt').value=s; byId('prompt').dispatchEvent(new Event('input')); byId('send').click()};" +
+            "window.hasAnswer = text => document.querySelector('.turn:last-child.answer-finished .answer')?.textContent === text;" +
+            "byId('model').click();document.querySelector('.configure').click()");
+        await Until("document.querySelectorAll('.configure').length===2 && byId('api-dialog').open", "Wrench dialog missing.");
+        await Round("byId('api-url').value='" + endpoint + "';byId('api-key').value='" + token +
+            "';byId('api-system').value='system-test';byId('api-test').click()",
+            "byId('api-feedback').classList.contains('success')",
+            "{\"choices\":[{\"message\":{\"content\":\"OK\"}}]}", json, ok, chat, bearer, "Reply with OK only.", "deepseek-flash");
+        string path = Path.Combine(root,"Settings","ds-flash.dat");
+        if (File.Exists(path)) throw new Exception("Test connection wrote a profile.");
+        await web.ExecuteScriptAsync("byId('api-save').click()");
+        await Until(saved, "Model save failed.");
+        byte[] bytes = File.ReadAllBytes(path);
+        if (Encoding.UTF8.GetString(bytes).Contains(token)) throw new Exception("Plaintext key on disk.");
+        var clear = System.Security.Cryptography.ProtectedData.Unprotect(bytes, Encoding.UTF8.GetBytes("ds-flash"),
+            System.Security.Cryptography.DataProtectionScope.CurrentUser);
+        if (!Encoding.UTF8.GetString(clear).Contains(token)) throw new Exception("Key not persisted.");
+        await web.ExecuteScriptAsync("byId('model').click();document.querySelector('.configure').click()");
+        await Until("byId('api-key').value==='' && !byId('api-delete-row').hidden && byId('api-url').value==='" +
+            endpoint + "' && !JSON.stringify(localStorage).includes('" + token + "')", "Key readback failed.");
+        Console.WriteLine("PASS Test connection uses draft, Windows DPAPI stores secret and UI omits stored key");
+        await Round("byId('api-dialog').close();say('first-turn')", "hasAnswer('fixture-one')",
+            ": ping\n\ndata: {\"choices\":[{\"delta\":{\"reasoning_content\":\"private\"}}]}\n\n" +
+            "data: {\"choices\":[{\"delta\":{\"content\":\"fixture-\"}}]}\n\n" +
+            "data: {\"choices\":[{\"delta\":{\"content\":\"one\"}}]}\n\ndata: [DONE]\n\n",
+            "text/event-stream", ok, chat, bearer, "first-turn","system-test","deepseek-flash","\"stream\":true");
+        await Round("say('second-turn')","hasAnswer('second-answer')",
+            "{\"choices\":[{\"message\":{\"content\":\"second-answer\"}}]}", json, ok, chat, bearer,
+            "first-turn","fixture-one","second-turn");
+        await Round("say('error-turn')", "!!document.querySelector('.chat-error')?.textContent.includes('401')",
+            "{\"error\":\"" + token + "\"}", json, "401 Unauthorized", chat, bearer, "second-answer");
+        await Until("!document.body.innerText.includes('" + token + "') && !JSON.stringify(localStorage).includes('" +
+            token + "')", "Raw error exposed secret.");
+        Console.WriteLine("PASS Authenticated HTTP, SSE, multi-turn JSON and redacted 401");
+        var protocols = new[] { "responses", "anthropic", "gemini" };
+        var routes = new[] { "/v1/responses", "/v1/messages", "/v1/models/test-model:generateContent" };
+        var keys = new[] { bearer, "x-api-key: ", "x-goog-api-key: " };
+        var fields = new[] { "\"input\"", "\"max_tokens\"", "\"contents\"" };
+        var results = new[] { "{\"output\":[{\"content\":[{\"type\":\"output_text\",\"text\":\"OK\"}]}]}",
+            "{\"content\":[{\"type\":\"text\",\"text\":\"OK\"}]}",
+            "{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"OK\"}]}}]}" };
+        await web.ExecuteScriptAsync("byId('model').click();byId('new-model').click();" +
+            "byId('api-name').value='Test model';byId('api-model').value='test-model';" +
+            "byId('api-url').value='" + endpoint + "';byId('api-key').value='" + token + "';byId('api-stream').checked=false");
+        for (int i=0;i<protocols.Length;i++)
+            await Round("byId('api-protocol').value='" + protocols[i] + "';byId('api-test').click()",
+                "byId('api-feedback').classList.contains('success')",results[i], json, ok, routes[i], keys[i],fields[i]);
+        await web.ExecuteScriptAsync("byId('api-save').click()");
+        await Until(saved + " && byId('model-name').textContent==='Test model' && document.querySelectorAll('.configure').length===3",
+            "New profile not selected.");
+        Console.WriteLine("PASS Responses, Anthropic and Gemini request paths, auth, responses and new profile");
+    }
+
+    public void Dispose() { listener.Stop(); }
 }
