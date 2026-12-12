@@ -58,30 +58,7 @@ window.Views = (() => {
     b.append(icon(symbols[key] || 'bot'));
     return b;
   }
-  function formatted(text, target, copy) {
-    // A small, deliberately non-HTML subset. Links and images are inert.
-    const fence = String.fromCharCode(96).repeat(3);
-    text.split(fence).forEach((part, i) => {
-      if (i % 2) {
-        const match = part.match(/^([a-z0-9_#+.-]{0,24})\s*?\r?\n/i);
-        const content = part.slice(match?.[0].length || 0).replace(/\n$/, '');
-        const box = node('div','snippet');
-        const header = node('div','code-head');
-        header.append(icon('code'),match?.[1] || '代码',node('small'),tool('复制代码','copy',() => copy(content)));
-        box.append(header,node('pre','',content));
-        target.append(box);
-        return;
-      }
-      for (const segment of part.split(/(\*\*[^*\n]+\*\*|\x60[^\x60\n]+\x60)/g)) {
-        if (segment.startsWith('**') && segment.endsWith('**') && segment.length > 4)
-          target.append(node('strong','',segment.slice(2,-2)));
-        else if (segment.startsWith('\x60') && segment.endsWith('\x60') && segment.length > 2)
-          target.append(node('code','',segment.slice(1,-1)));
-        else target.append(segment);
-      }
-    });
-  }
-  function renderTurn(t, current, events) {
+  function renderTurn(t, current, events, previousAnswer = null) {
     const turn = node('article','turn ' + (t.state === 'answer' ? 'answer-finished' : t.state));
     const user = node('div','user');
     user.append(...t.files.map(f => chip(f)),node('div','bubble',t.text));
@@ -97,7 +74,7 @@ window.Views = (() => {
     if (t.state === 'running') {
       answer.append(node('span','spinner'),node('small','','正在等待回复…'));
       answer.setAttribute('aria-busy','true');
-    } else formatted(t.body || t.summary || t.code || '',answer,events.copy);
+    } else MarkdownView.paint(answer,t.body || t.summary || t.code || '',events.copy,previousAnswer);
     reply.append(header,answer);
     if (t.state === 'error') reply.append(node('div','chat-error', t.error));
     if (t.state === 'stopped') reply.append(node('small','','已停止生成'));

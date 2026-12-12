@@ -192,8 +192,17 @@ internal sealed class ChatFixture : IDisposable
         await Round("say('second-turn')","hasAnswer('second-answer')",
             "{\"choices\":[{\"message\":{\"content\":\"second-answer\"}}]}", json, ok, chat, bearer,
             "first-turn","fixture-one","second-turn");
+        await Round("say('markdown-test')",
+            "document.querySelector('.turn:last-child.answer-finished .answer h2')?.textContent==='Summary' && " +
+            "document.querySelector('.turn:last-child table th')?.textContent==='Name' && " +
+            "document.querySelector('.turn:last-child table td strong')?.textContent==='row' && " +
+            "document.querySelector('.turn:last-child table td.md-right')?.textContent==='12'",
+            "data: {\"choices\":[{\"delta\":{\"content\":\"## Summary\\n\\n| Name | Value |\\n|:---\"}}]}\n\n" +
+            "data: {\"choices\":[{\"delta\":{\"content\":\"|---:|\\n| **row** | 12 |\"}}]}\n\ndata: [DONE]\n\n",
+            "text/event-stream", ok, chat, bearer, "markdown-test");
+        Console.WriteLine("PASS Embedded Markdown heading, split SSE table, emphasis and numeric alignment");
         await Round("say('error-turn')", "!!document.querySelector('.chat-error')?.textContent.includes('401')",
-            "{\"error\":\"" + token + "\"}", json, "401 Unauthorized", chat, bearer, "second-answer");
+            "{\"error\":\"" + token + "\"}", json, "401 Unauthorized", chat, bearer, "second-answer", "## Summary", "**row**");
         await Until("!document.body.innerText.includes('" + token + "') && !JSON.stringify(localStorage).includes('" +
             token + "')", "Raw error exposed secret.");
         Console.WriteLine("PASS Authenticated HTTP, SSE, multi-turn JSON and redacted 401");

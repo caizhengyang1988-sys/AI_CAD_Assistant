@@ -185,7 +185,7 @@
   function redrawLast() {
     const follow = viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop < 65;
     const prev = log.lastElementChild;
-    prev.replaceWith(renderTurn(active().turns.at(-1), true, events));
+    prev.replaceWith(renderTurn(active().turns.at(-1), true, events, prev.querySelector('.answer')));
     if (follow) scrollEnd();
   }
 
@@ -223,15 +223,28 @@
     store.save(true);
     redraw();
     input.focus();
+    // Batch small SSE events. The raw text is still the source of truth for
+    // context, history, copying and export, even if a render is pending.
+    const answer = log.lastElementChild.querySelector('.answer');
+    let repaint, nextPaint = 0;
+    const cancelPaint = () => clearTimeout(repaint);
+    controller.signal.addEventListener('abort',cancelPaint,{once:true});
+    function paint() {
+      repaint = undefined;
+      if (busy?.controller !== controller || !answer.isConnected) return;
+      const follow = viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop < 65;
+      MarkdownView.paint(answer,turn.body,events.copy);
+      nextPaint = performance.now() + Math.min(320, 70 + turn.body.length / 240);
+      if (follow) scrollEnd();
+    }
     try {
-      const answer = log.lastElementChild.querySelector('.answer');
       turn.ms = await ChatTransport.run(request, controller.signal, delta => {
         if (controller.signal.aborted || active() !== s) return;
-        const follow = viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop < 65;
-        if (!turn.body) answer.replaceChildren(document.createTextNode(''));
         turn.body += delta;
-        answer.firstChild.appendData(delta);
-        if (follow) scrollEnd();
+        if (repaint !== undefined) return;
+        const delay = nextPaint - performance.now();
+        if (delay <= 0) paint();
+        else repaint = setTimeout(paint,delay);
       });
       if (!controller.signal.aborted) turn.state = 'answer';
     } catch (err) {
@@ -240,6 +253,8 @@
         turn.error = err.message;
       }
     } finally {
+      cancelPaint();
+      controller.signal.removeEventListener('abort',cancelPaint);
       if (busy?.controller === controller) {
         busy = null;
         store.save(true);

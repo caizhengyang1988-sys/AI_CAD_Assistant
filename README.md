@@ -1,6 +1,6 @@
 # AI 建模助手 · AI_CAD_Assistant
 
-**Windows x64 · v0.3.0 · 多模型文字对话**
+**Windows x64 · v0.3.1 · Markdown 文字对话**
 
 [下载 Windows 运行包](https://github.com/caizhengyang1988-sys/AI_CAD_Assistant/raw/refs/heads/main/dist/AI_CAD_Assistant-win-x64.zip) · [校验值](dist/SHA256SUMS) · [源码](src/) · [自动化测试](tests/)
 
@@ -64,6 +64,19 @@
 - 可选温度、Top P、最大输出 Token、超时、系统提示词和流式开关。采样参数留空时不发送。Anthropic 未填写最大输出时用 4096。超时默认 120 秒，范围 5 至 1800 秒。
 - 对支持 DeepSeek 思考参数的 Chat Completions 服务，可选择关闭或不同推理强度。明确开启时省略温度与 Top P。通用兼容接口建议使用“跟随服务端”以省略 DeepSeek 扩展字段。
 - 若网关不支持流式传输，可关闭流式回复再试。确认接口可用后还应在主界面测试一次，核对所选服务能否处理系统提示词和多轮消息。
+
+## Markdown 回复
+
+模型生成的标题、表格和代码块会随文字逐步排版。打开旧会话也会按新格式显示，无需重新提问。同一台电脑、同一 Windows 账户可继续使用 v0.3.0 的模型配置和聊天记录。
+
+<p><img src="docs/markdown.png" width="48%" alt="Markdown 示例，包含中文标题、表格、列表和行内代码"></p>
+
+- 支持一至六级标题、粗体、斜体、删除线、列表与任务清单、引用、分隔线、行内代码和围栏代码块。
+- 表格支持左、右、居中对齐。宽表可在表格区域左右滚动，也可聚焦表格后按方向键。代码块可独立滚动并复制。
+- 输入的提示词按原文显示。复制整条回复、导出对话以及后续追问时保留模型返回的 Markdown 源文。
+- 使用内置的 Marked 词法分析器在本地解析。回复中的原始 HTML 按文本显示，允许换行标签。外链和远程图片不自动打开或加载，点击链接文字可复制 HTTP(S) 地址。
+
+可以在主界面发送“请使用二级标题和三列表格比较 SLDPRT、STEP 和 STL，再用列表给出两条选择建议”，检查显示效果。上图为排版测试示例。
 
 ## 对话与数据
 
@@ -137,16 +150,19 @@ End Sub
 | `src/UI/platform.js` | Windows 消息桥与浏览器预览适配，集中管理文件类型 |
 | `src/UI/models.js` | 模型列表、表单、图标、地址预览与测试连接 |
 | `src/UI/chat.js` | 上下文筛选、流式事件和取消操作 |
-| `src/UI/render.js` | 附件、对话、代码块的安全排版和操作按钮 |
+| `src/UI/render.js` | 附件、对话与消息操作按钮 |
+| `src/UI/markdown.js` | 按词法单元构造回复内容，保留流式表格与代码块的滚动位置 |
+| `src/UI/marked.umd.js`、`src/Marked-LICENSE.md` | 内置 [Marked](https://github.com/markedjs/marked) 17.0.5 和随包分发的许可文件 |
 | `src/UI/settings.js` | Windows 配置消息、连接状态、宏配置及宿主请求与响应 |
 | `src/UI/store.js` | 本地会话、草稿、恢复和删除逻辑 |
 | `src/UI/brand.svg`、`deepseek.svg`、`part.svg` | 助手、模型选项及 SOLIDWORKS 附件的矢量图标 |
 | `tests/settings_smoke.py` | 在普通及窄窗口中测试配置、按模型隔离、连接状态和取消分支 |
 | `tests/BridgeSmoke.cs` | 用模拟对象测试 STA、入口筛选、PID 检查和 VBA 参数 |
+| `tests/markdown_smoke.py` | 标题、表格、流式分片、窄窗口、原文复制、历史恢复和停用外部内容的测试 |
 | `tests/ui_smoke.py` | Chromium 自动化交互测试，所有附件使用临时测试数据 |
 | `tests/WindowsSmoke.cs`、`tests/windows-smoke.cmd` | 通过实际桌面窗体测试资源加载、置顶、原生文件对话框和本机模拟 API 的四种协议、鉴权、流式回复及上下文 |
 | `.github/workflows/windows.yml` | Windows 构建和桌面测试，可手动触发 |
-| `docs/home.png`、`docs/chat.png`、`docs/models.png`、`docs/api.png`、`docs/connection.png` | 本文使用的前端界面预览 |
+| `docs/home.png`、`docs/chat.png`、`docs/markdown.png`、`docs/models.png`、`docs/api.png`、`docs/connection.png` | 本文使用的前端界面预览 |
 | `.gitignore`、`.gitattributes` | 忽略本地构建产物，统一文本换行和二进制文件处理 |
 
 ## 开发与验证
@@ -166,6 +182,7 @@ End Sub
 python -m pip install playwright
 python -m playwright install chromium
 python tests/ui_smoke.py
+python tests/markdown_smoke.py
 python tests/settings_smoke.py
 ```
 

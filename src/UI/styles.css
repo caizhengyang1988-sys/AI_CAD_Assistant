@@ -113,7 +113,7 @@ details p { color:#4d6485; border-left:2px solid #c2d8ff; white-space:pre-wrap; 
 .code-head button { width:29px; height:29px }
 .code-head button svg { width:17px }
 pre { max-height:34vh; overflow:auto; padding:11px 8px; font:14px/1.68 Consolas, "Cascadia Mono", monospace; color:#2c4872; counter-reset:ln }
-.answer { white-space:pre-wrap; font-size:16px; line-height:1.75; margin-top:7px }
+.answer { display:flow-root; min-width:0; font-size:16px; line-height:1.75; margin-top:7px }
 .actions { display:flex; gap:9px; margin-top:12px; flex-wrap:wrap }
 .action { padding:7px 14px; font-size:14px; color:#426083; background:white; border:1px solid #d6dfec }
 .action.primary { color:#225adc; background:#edf4ff; border-color:#d1e3ff }
@@ -282,3 +282,48 @@ dialog.config[open] { display:flex; flex-direction:column }
 .answer .spinner { display:inline-block; vertical-align:middle; margin-right:8px }
 .answer code { background:#edf2f9; border-radius:4px; padding:2px 4px; font:0.92em Consolas, monospace }
 .chat-error { padding:11px 14px; font-size:14px; border-radius:9px; margin:10px 0; line-height:1.7 }
+
+/* Markdown is scoped to the assistant, keeping the composer and user input literal. */
+.answer.md-plain { white-space:pre-wrap }
+.answer :is(p,ol,ul,blockquote,.md-table,.snippet) { margin:0 0 .8em }
+.answer :is(h1,h2,h3,h4,h5,h6) {
+  color:#172e4c; line-height:1.45; font-weight:650; margin:1.2em 0 .52em; text-wrap:pretty
+}
+.answer h1 { font-size:1.44em; letter-spacing:-.35px }
+.answer h2 { font-size:1.24em }
+.answer h3 { font-size:1.12em }
+.answer h4 { font-size:1.04em }
+.answer h5 { font-size:1em }
+.answer h6 { font-size:.94em; color:#4b6480 }
+.answer :is(ol,ul) { padding-inline-start:1.55em }
+.answer li+li { margin-top:.22em }
+.answer li :is(ul,ol) { margin-block:.24em }
+.answer li::marker { color:#3c65aa; font-weight:550 }
+.answer li.md-task { list-style:none }
+.answer .md-task input { margin:0 .48em 0 -1.45em; width:1em; height:1em; vertical-align:-.1em; accent-color:var(--accent) }
+.answer blockquote { border-left:3px solid #83a7ef; padding:.5em .9em; background:#f4f8ff; color:#455e7c; border-radius:0 8px 8px 0 }
+.answer hr { border:0; border-top:1px solid #dae3ef; margin:1.15em 0 }
+.answer strong { font-weight:650 }
+.answer .md-link { display:inline; font:inherit; white-space:normal; text-align:inherit; color:#205bd2; overflow-wrap:anywhere; text-decoration:underline; text-underline-offset:3px; border-radius:3px }
+.answer .md-link svg { width:.83em; height:.83em; vertical-align:-.06em; margin-left:.2em }
+.answer .code-head span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.answer pre { white-space:pre; padding:12px 14px; tab-size:4 }
+.answer .md-table { overflow:auto; max-width:100%; border:1px solid #d6e0ee; border-radius:9px; overscroll-behavior-x:contain }
+.answer .md-table::-webkit-scrollbar { height:9px }
+.answer .md-table::-webkit-scrollbar-thumb { background:#b7c6dc; border:2px solid white }
+.answer :is(.md-table,pre):focus-visible { outline:2px solid #83aaff; outline-offset:-2px }
+.answer table { width:100%; border-spacing:0; font-size:.91em; line-height:1.55; font-variant-numeric:tabular-nums }
+.answer :is(th,td) { min-width:5.9em; padding:.56em .78em; vertical-align:top; text-align:left; overflow-wrap:break-word }
+.answer th { background:#eef4fd; color:#233e68; font-weight:620 }
+.answer tbody tr:nth-child(even) { background:#f9fbfe }
+.answer tbody tr:hover { background:#f1f6ff }
+.answer td { border-top:1px solid #e0e8f1 }
+.answer :is(th,td)+:is(th,td) { border-left:1px solid #e0e8f1 }
+.answer .md-right { text-align:right }
+.answer .md-center { text-align:center }
+.answer :is(li,blockquote)>:first-child,.answer>:first-child { margin-top:0 }
+.answer :is(li,blockquote)>:last-child,.answer>:last-child { margin-bottom:0 }
+@media(max-width:400px) {
+  .answer { font-size:15px }
+  .answer :is(th,td) { min-width:5.4em; padding:.5em .6em }
+}
