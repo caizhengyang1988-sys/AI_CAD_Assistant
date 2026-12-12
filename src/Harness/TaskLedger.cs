@@ -23,6 +23,7 @@ namespace CadAssistant
         public string template { get; set; }
         public string entry { get; set; }
         public string revision { get; set; }
+        public string engine { get; set; }
         public string model { get; set; }
         public List<string> steps { get; set; } = new List<string>();
         public string updated { get; set; }
@@ -48,6 +49,7 @@ namespace CadAssistant
                 steps,
                 checks,
                 model,
+                engine,
                 policy,
                 revision,
                 entry,

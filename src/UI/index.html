@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; worker-src blob:; style-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
   <title>AI 建模助手</title>
   <link rel="icon" href="brand.svg">
   <link rel="stylesheet" href="styles.css">
@@ -15,6 +15,8 @@
   <script defer src="render.js"></script>
   <script defer src="models.js"></script>
   <script defer src="settings.js"></script>
+  <script defer src="dsh-runtime.js"></script>
+  <script defer src="dsh.js"></script>
   <script defer src="cad.js"></script>
   <script defer src="app.js"></script>
 </head>
@@ -272,7 +274,7 @@
 <dialog id="about" aria-labelledby="about-heading">
   <div class="dialog-title"><h3 id="about-heading">使用说明</h3><button class="icon-btn dismiss" aria-label="关闭说明"><svg><use href="#i-x"/></svg></button></div>
   <p>发送时，当前文字及此对话中同一模型配置下最近的完整问答会发往已选服务。模型之间不共享上下文。普通对话不会执行宏。</p>
-  <p>“仅生成”只预览。“建模运行”按当前权限新建一个未保存零件。支持正方体、长方体和圆柱体。明确写出尺寸和单位。任务只发送本次要求和建模规则，不联网搜索。默认模型未配置密钥时使用本地规则。</p>
+  <p>“仅生成”只预览。“建模运行”按当前权限新建一个未保存零件。支持正方体、长方体和圆柱体。明确写出尺寸和单位。任务只发送本次要求和建模规则，不联网搜索。建模任务由内置 DeepSeek Harness 规划。默认模型未设密钥时，DSH 使用本地尺寸规则，无需联网。运行时启动失败会停止任务。</p>
   <p>任务记录单独加密保存。若结果不明，请先在任务记录中核对，避免重复创建。</p>
   <p>联网开关按模型保存。开启时，服务可根据问题搜索公开网页，可能产生额外费用。点击回复下的来源可复制网址。</p>
   <p>左下角配置 SOLIDWORKS 连接与 VBA，右下角管理执行权限。完全访问会跳过执行确认，请仅运行可信脚本。</p>

@@ -161,6 +161,7 @@ namespace CadAssistant
                     case "ready": Reply("pin", TopMost); break;
                     case "chat": chat.Receive(cmd.value); break;
                     case "cancelChat": chat.Cancel(cmd.value); break;
+                    case "dsh": settings.ReceiveDsh(cmd.value); break;
                     case "settings": settings.Receive(cmd.value); break;
                     case "pick":
                         showingDialog = true;

@@ -19,6 +19,11 @@ namespace CadAssistant
         internal static string Emit(PartPlan plan, string id)
         {
             plan.Validate();
+            // Legacy v0.6.0 ledger entries have no operations. New tasks
+            // reach this point only after DSH submits the approved template.
+            if (plan.operations != null && !plan.operations.SequenceEqual(new[] {
+                "newPart", "frontPlane", plan.Round ? "circle" : "rectangle", "blindBoss", "rebuild" }))
+                throw new InvalidOperationException("建模步骤与可用模板不符。");
             string tag = Marker(id);
             string curve = plan.Round
                 ? "    Set circleSeg = sk.CreateCircleByRadius(0, 0, 0, " + PartPlan.Metres(plan.X / 2) + ")\n    If circleSeg Is Nothing Then GoTo Failed"

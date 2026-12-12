@@ -6,7 +6,7 @@
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <LangVersion>latest</LangVersion>
     <RootNamespace>CadAssistant</RootNamespace>
-    <Version>0.6.0</Version>
+    <Version>0.6.1</Version>
     <Product>AI 建模助手</Product>
     <Description>SOLIDWORKS 建模助手 · 建模任务、脚本生成与独立核验</Description>
     <ApplicationIcon>Host/Assistant.ico</ApplicationIcon>
@@ -30,8 +30,13 @@
     <None Include="../examples/Cube10mm.swb" Link="examples/Cube10mm.swb" CopyToOutputDirectory="PreserveNewest"/>
     <None Include="../docs/Harness-Guide.md" Link="Harness-Guide.md" CopyToOutputDirectory="PreserveNewest"/>
     <None Include="../docs/SOLIDWORKS-Guide.pdf" Link="SOLIDWORKS-Guide.pdf" CopyToOutputDirectory="PreserveNewest"/>
+    <None Update="DSH-NOTICES.txt" CopyToOutputDirectory="PreserveNewest"/>
     <None Update="Marked-LICENSE.md" CopyToOutputDirectory="PreserveNewest"/>
     <None Include="$(PkgMicrosoft_Web_WebView2)/LICENSE.txt" Link="WebView2-LICENSE.txt" CopyToOutputDirectory="PreserveNewest"/>
     <None Include="$(PkgMicrosoft_Web_WebView2)/NOTICE.txt" Link="WebView2-NOTICE.txt" CopyToOutputDirectory="PreserveNewest"/>
   </ItemGroup>
+  <Target Name="CheckDshAssets" BeforeTargets="PrepareForBuild">
+    <Error Condition="!Exists('UI/dsh-runtime.js') Or !Exists('UI/dsh.js') Or !Exists('DSH-NOTICES.txt')"
+           Text="Missing embedded DSH assets. Restore the checked-in files or run node runtime/build.mjs."/>
+  </Target>
 </Project>

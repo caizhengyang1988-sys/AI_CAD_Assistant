@@ -190,7 +190,8 @@ internal sealed class ChatFixture : IDisposable
         Console.WriteLine("PASS Native execution permission menu: default, full and restore");
         await web.ExecuteScriptAsync("byId('cad-example').click();byId('send').click()");
         await Until("document.querySelector('.job-code pre')?.textContent.includes('FeatureExtrusion3(') && " +
-            "!byId('new').disabled && !byId('sw-dialog').open", "Local CAD preview failed.");
+            "document.querySelector('.cad-card')?.textContent.includes('DSH 0.2.2-rc.5') && " +
+            "!byId('new').disabled && !byId('sw-dialog').open", "Local DSH preview failed.");
         await web.ExecuteScriptAsync("byId('task-history').click()");
         await Until("byId('job-list').querySelectorAll('button').length===1","Encrypted CAD ledger did not reload.");
         await web.ExecuteScriptAsync("byId('jobs').close();byId('new').click()");

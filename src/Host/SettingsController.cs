@@ -64,6 +64,11 @@ namespace CadAssistant
             reply("swStatus", sw.Status());
         }
 
+        internal void ReceiveDsh(string payload)
+        {
+            if (!disposed) _ = tasks.ReceiveDsh(payload);
+        }
+
         internal async void Receive(string payload)
         {
             Request request;

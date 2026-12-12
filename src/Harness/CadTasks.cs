@@ -23,6 +23,8 @@ namespace CadAssistant
         private readonly Action<string, object> reply;
         private readonly Func<ExecutionPolicy> permissions;
         private CancellationTokenSource current;
+        private DshSession session;
+        internal Task ReceiveDsh(string payload) => session?.Receive(payload) ?? Task.CompletedTask;
         private int request;
         private bool disposed;
 
@@ -68,10 +70,13 @@ namespace CadAssistant
                         var job = new CadJob();
                         var offline = new Uri(profile.endpoint).Host == "api.deepseek.com" && string.IsNullOrEmpty(profile.key);
                         job.model = offline ? "本地规则" : profile.options.name;
+                        job.engine = "DSH " + DshSession.Version;
                         cancel.CancelAfter(TimeSpan.FromSeconds(Math.Min(profile.options.timeout, 180)));
                         Func<string, string, CancellationToken, Task<string>> ask = null;
                         if (!offline) ask = (rules, prompt, ct) => chat.AskPlan(profile, rules, prompt, ct);
-                        job.plan = await PartPlanner.Plan(text, mode == "preview", ask, line => { job.steps.Add(line); Progress(line); }, cancel.Token);
+                        session = new DshSession(reply, line => { job.steps.Add(line); Progress(line); }, ask, cancel.Token);
+                        try { job.plan = await session.Plan(text, mode == "preview", offline ? "cad-local" : profile.options.modelId); }
+                        finally { session = null; }
                         cancel.Token.ThrowIfCancellationRequested();
                         job.hash = PartScript.Hash(PartScript.Emit(job.plan, job.id));
                         job.steps.Add("已检查单位、建模步骤和脚本摘要");

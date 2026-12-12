@@ -44,7 +44,7 @@ namespace CadAssistant
                     {
                         protocolVersion = new[] { "2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25" }.Contains(version) ? version : "2025-06-18",
                         capabilities = new { tools = new { listChanged = false } },
-                        serverInfo = new { name = "cad-reference", version = "0.6.0" }
+                        serverInfo = new { name = "cad-reference", version = "0.6.1" }
                     };
                     break;
                 case "ping": result = new { }; break;

@@ -61,26 +61,72 @@ namespace CadAssistant
             Console.WriteLine("PASS 30 independent dimension prompts, "+Invalid.Length+" rejected inputs, 5 forced previews");
         }
 
+        private static Task<PartPlan> Plan(string text,bool preview,
+            Func<string,string,CancellationToken,Task<string>> ask,Action<string> log,CancellationToken token)
+        {
+            var worker=new WorkerFixture();
+            var session=new DshSession(worker.Send,log,ask,token);
+            return worker.Pump(session.Plan(text,preview,"test"),session.Receive);
+        }
         private static async Task Planner(string root)
         {
             int tries=0;
-            var plan=await PartPlanner.Plan(Cubes[0],false,(sys,text,ct)=>Task.FromResult(
+            var plan=await Plan(Cubes[0],false,(sys,text,ct)=>Task.FromResult(
                 new[]{"Sub main()","{\"shape\":\"cube\",\"intent\":\"build\",\"mm\":[20]}",
                     "{\"shape\":\"cube\",\"intent\":\"build\",\"mm\":[10]}"}[tries++]),_=>{},CancellationToken.None);
-            Require(tries==3 && plan.X==10m,"repair");
+            Require(tries==3 && plan.X==10m && plan.operations[2]=="rectangle","repair");
+            foreach(var action in new[]{"done","submit","fault","infer"}) {
+                string ticket=null;
+                var session=new DshSession((type,obj)=>{if(type=="dshStart")ticket=((dynamic)obj).id;},
+                    _=>{},(s,t,c)=>throw new Exception("unexpected inference"),CancellationToken.None);
+                var result=session.Plan(Cubes[0],false,"test");
+                var json=new JavaScriptSerializer();
+                await session.Receive(json.Serialize(new {id="stale",seq=1,action="reference"}));
+                await session.Receive(json.Serialize(new {id=ticket,seq=1,action,version=DshSession.Version}));
+                await Reject(()=>result,"early "+action);
+            }
+            foreach(bool alterReceipt in new[]{false,true}) {
+                string id=null, receipt=null;
+                var session=new DshSession((type,obj)=>{
+                    if(type=="dshStart")id=((dynamic)obj).id;
+                    if(type=="dshResult" && ((dynamic)obj).seq==2)receipt=((dynamic)obj).result.receipt;
+                },_=>{},null,CancellationToken.None);
+                var result=session.Plan(Cubes[0],true,"cad-local");
+                var json=new JavaScriptSerializer();
+                await session.Receive(json.Serialize(new {id,seq=1,action="reference"}));
+                await session.Receive(json.Serialize(new {id,seq=2,action="validate",
+                    candidate=json.Serialize(new {shape="cube",mm=new[]{10},intent="preview"})}));
+                Require(receipt!=null,"no receipt");
+                await session.Receive(json.Serialize(new {id,seq=3,action="submit",receipt=alterReceipt?"wrong":receipt,
+                    steps=new[]{"newPart","frontPlane",alterReceipt?"rectangle":"circle","blindBoss","rebuild"}}));
+                if(!result.IsCompleted)
+                    await session.Receive(json.Serialize(new {id,seq=4,action="done",version=DshSession.Version}));
+                await Reject(()=>result,"changed receipt or operation");
+            }
+            using(var c=new CancellationTokenSource()) {
+                var stopped=new DshSession((s,o)=>{},_=>{},null,c.Token);
+                var active=stopped.Plan(Cubes[0],false,"test");
+                c.Cancel();
+                try {await active;throw new Exception("worker not cancelled");}
+                catch(OperationCanceledException){}
+            }
+            var legacy=new CadJob {plan=Intent.Read(Cubes[0],false)};
+            legacy.hash=PartScript.Hash(PartScript.Emit(legacy.plan,legacy.id));
+            Require(legacy.engine==null && legacy.Code().Contains("FeatureExtrusion3("),"v0.6.0 ledger");
+            Console.WriteLine("PASS embedded DSH, forged messages rejected, v0.6.0 script compatibility");
             tries=0;
-            await Reject(()=>PartPlanner.Plan(Boxes[0],true,(s,t,c)=>{tries++;return Task.FromResult("{}");},_=>{},CancellationToken.None),"budget");
+            await Reject(()=>Plan(Boxes[0],true,(s,t,c)=>{tries++;return Task.FromResult("{}");},_=>{},CancellationToken.None),"budget");
             Require(tries==3,"unbounded generation");
             using(var c=new CancellationTokenSource()) {
                 c.Cancel();
-                try {await PartPlanner.Plan(Cubes[0],false,(s,t,k)=>throw new Exception(),_=>{},c.Token);throw new Exception("No cancellation");}
+                try {await Plan(Cubes[0],false,(s,t,k)=>throw new Exception(),_=>{},c.Token);throw new Exception("No cancellation");}
                 catch(OperationCanceledException){}
             }
             using(var client=new HttpClient(new Transport()))
             using(var chat=new ChatController(root,(s,o)=>{},client))
             {
                 var p=new Profile{options=ModelOptions.Defaults("ds-flash"),endpoint="https://example.invalid",key="test"};
-                var result=await PartPlanner.Plan(Cubes[0],false,(s,t,c)=>chat.AskPlan(p,s,t,c),_=>{},CancellationToken.None);
+                var result=await Plan(Cubes[0],false,(s,t,c)=>chat.AskPlan(p,s,t,c),_=>{},CancellationToken.None);
                 Require(result.Same(plan),"model transport");
             }
             var j=new JavaScriptSerializer();
@@ -96,12 +142,14 @@ namespace CadAssistant
             var dialog=new Prompt();
             var sw=new Automation(root);
             var policy=new ExecutionPolicy();
+            var worker=new WorkerFixture();
             using(var bridge=new SolidWorksBridge(()=>sw))
-            using(var tasks=new CadTasks(root,store,bridge,dialog,(s,o)=>{},()=>policy))
+            using(var tasks=new CadTasks(root,store,bridge,dialog,worker.Send,()=>policy))
             {
                 Func<string,string,Task<object>> call=(op,id)=>tasks.Handle(1,"cad."+op,id,"ds-flash","ds-flash",null,null);
-                Func<string,string,Task<object>> make=(text,mode)=>tasks.Handle(2,"cad.plan",null,"ds-flash","ds-flash",text,mode);
+                Func<string,string,Task<object>> make=(text,mode)=>worker.Pump(tasks.Handle(2,"cad.plan",null,"ds-flash","ds-flash",text,mode),tasks.ReceiveDsh);
                 dynamic draft=await make(Cubes[0],"preview");
+                Require(draft.engine=="DSH "+DshSession.Version,"missing engine");
                 await Reject(()=>call("run",draft.id),"preview");
                 dynamic a=await make(Cubes[0],"build");
                 dynamic offline=await call("run",a.id);
@@ -174,7 +222,7 @@ namespace CadAssistant
         {
             var request=await r.Content.ReadAsStringAsync();
             Tests.Require(request.Contains("SOLIDWORKS")&&!request.Contains("web_search") && !request.Contains("tools") &&
-                r.RequestUri.Host=="example.invalid" && r.Headers.Authorization.Parameter=="test","request");
+                r.Headers.UserAgent.ToString().Contains("deepseek-harness/"+DshSession.Version) && r.RequestUri.Host=="example.invalid" && r.Headers.Authorization.Parameter=="test","request");
             var line=new JavaScriptSerializer().Serialize(new {choices=new[]{new{delta=new{content="{\"shape\":\"cube\",\"mm\":[10],\"intent\":\"build\"}"}}}});
             return new HttpResponseMessage(System.Net.HttpStatusCode.OK){Content=new StringContent("data: "+line+"\n\ndata: [DONE]\n\n",System.Text.Encoding.UTF8,"text/event-stream")};
         }

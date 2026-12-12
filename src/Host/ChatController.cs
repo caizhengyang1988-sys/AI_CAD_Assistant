@@ -152,10 +152,14 @@ namespace CadAssistant
             var search = new WebSearch(profile,true,_=>{});
             var result = new StringBuilder();
             using (var request = ChatProtocol.Request(profile,new[]{new ChatLine {role="user",content=text}},false,search))
+            {
+                request.Headers.UserAgent.ParseAdd("deepseek-harness/" + DshSession.Version +
+                    " (+https://github.com/deepseek-ai/deepseek-harness) AI-CAD-Assistant/0.6.1");
                 await ReadReply(request,options.protocol,token,piece=>{
                     if(result.Length+piece.Length>4096)throw new ChatError("建模计划过长，已停止接收。");
                     result.Append(piece);
                 },search);
+            }
             return result.ToString();
         }
 

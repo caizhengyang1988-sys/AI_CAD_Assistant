@@ -12,6 +12,7 @@ namespace CadAssistant
     {
         public string shape { get; set; }
         public decimal[] mm { get; set; }
+        public string[] operations { get; set; }
         public bool preview { get; set; }
         internal bool Round => shape == "cylinder";
         internal decimal X => mm[0];

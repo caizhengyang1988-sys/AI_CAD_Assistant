@@ -39,6 +39,7 @@ def run(browser,w,h):
     el('#cad-example').click()
     el('#prompt').press('Enter')
     expect(el('.cad-card')).to_contain_text('仅生成')
+    expect(el('.cad-card summary').first).to_contain_text('DSH 0.2.2-rc.5')
     expect(el('.cad-card')).not_to_contain_text('继续运行')
     assert not page.evaluate("events.includes('cad.run')")
     shot('plan')

@@ -60,7 +60,7 @@ window.CadUI = (() => {
          job.process && 'PID '+job.process.split(' / ')[0]+' · 版本 '+job.revision+' · '+job.policy]) {
       if(line)steps.append(node('p','',line));
     }
-    fold('任务过程与接口',steps);
+    fold(job.engine ? job.engine+' · 任务过程与接口' : '任务过程与接口',steps);
     const code=node('div','job-code');
     const pre=node('pre','',job.code);
     pre.tabIndex=0;

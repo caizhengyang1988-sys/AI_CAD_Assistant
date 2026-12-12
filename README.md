@@ -1,6 +1,6 @@
 # AI 建模助手 · AI_CAD_Assistant
 
-**Windows x64 · v0.6.0 · 自然语言建模测试版**
+**Windows x64 · v0.6.1 · 内置 DeepSeek Harness 的自然语言建模测试版**
 
 [下载 Windows 运行包](https://github.com/caizhengyang1988-sys/AI_CAD_Assistant/raw/refs/heads/main/dist/AI_CAD_Assistant-win-x64.zip) · [校验值](dist/SHA256SUMS) · [源码](src/) · [自动化测试](tests/)
 
@@ -21,9 +21,21 @@
 
 [使用与实机验收指南](docs/Harness-Guide.md) 随 ZIP 提供。仅生成的任务、普通聊天和附件不会执行。建模请求只提交本次要求和专用规则，不携带聊天记录，不启用联网搜索。任务详情在本机 SQLite 中用 DPAPI 加密，页面会缓存任务卡。删除对话不会删除独立的派发记录。
 
-### Harness 选型与开发验证
+### 打包的 DSH 运行时
 
-按 A–C 方案采用可替换的 C# 规划器。已在隔离目录测试 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 0.2.2-rc.5 的 sdk 和 sdk-minimal 进程初始化与关闭。两个配置均响应 JSON-RPC。精简配置仍注册文件系统、终端和子进程相关组件，当前未验证 Windows 受限配置及密钥隔离。因此本版不启动 DSH，不向其发送密钥或任务。内置资料与可独立启动的只读 MCP 工具共用一份规则。通过原来的模型设置支持多种 API 协议。失败修订最多三轮。几何规则冻结在本地，模型不能更改用户权限、提供宏路径或绕过检查。
+本版将 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 0.2.2-rc.5 的官方核心模块和本项目的 CAD 适配器一起嵌入 EXE。每次新建任务时，WebView2 在独立 Worker 中启动 Cordis、Agent Loop、会话、系统提示、模型接口和工具执行器。结束或取消后销毁 Worker。用户无需安装 Node.js、npm 或 DSH CLI。普通聊天和从本机手选脚本仍使用原入口。
+
+| 顺序 | 处理内容 | 约束 |
+| --- | --- | --- |
+| 1 | C# 检查输入范围，DSH 调用 `cad_reference` 获取本地建模规则 | 与只读 MCP 查询共用资料。缺尺寸或超出支持范围时先补充要求 |
+| 2 | DSH 的 CAD 适配器通过桌面端调用所选模型，读取结构化 JSON | API 密钥和服务地址保留在桌面端。默认 DeepSeek 未设密钥时，DSH 处理本地尺寸输入，无模型调用 |
+| 3 | DSH 调用 `cad_validate`，桌面端独立比对输入和计划 | DSH 根据校验反馈修订，包含首次在内最多三轮。模型无法把预览改成直接执行 |
+| 4 | DSH 调用 `cad_submit`，提交校验凭据及有序建模步骤 | 桌面端检查任务编号、序号、阶段、凭据和步骤，按固定模板生成 SWBasic |
+| 5 | 桌面端按权限派发、记录并回读 | 只有“建模运行”可走到此步，授权、COM 和核验均在 Worker 之外 |
+
+展开任务卡上的 **DSH 0.2.2-rc.5 · 任务过程与接口** 可查看上述工具和模型轮次。本版移除了 C# 备用规划器。运行时缺失、版本或摘要不符、启动超时、通信异常时均停止本次任务。升级前的任务卡保留原有记录。
+
+本次使用 DSH 核心模块的定制组合，只注册三项 CAD 工具。没有随包分发通用 CLI、终端、文件写入工具或插件市场。Worker 内的 Node 接口适配仅适用于每任务独立、单智能体和串行调用。若要扩展并行工具或子智能体，需先更新上下文隔离并增加相应测试。组件版本、许可和 Worker 摘要随包提供，见 [DSH-NOTICES.txt](src/DSH-NOTICES.txt)。
 
 ## 运行
 
@@ -196,14 +208,19 @@ End Sub
 | --- | --- |
 | `docs/Harness-Guide.md`、`docs/harness.png` | 建模使用、验收与数据边界，任务卡示例 |
 | `src/UI/cad.js` | 模式选择、任务进度、脚本导出、比较和恢复 |
-| `src/Harness/PartPlan.cs`、`PartPlanner.cs` | 独立尺寸解析与模型计划校验、重试及超时 |
+| `runtime/worker.mjs`、`host-api.mjs` | 官方 DSH 组件注册、CAD 模型适配器、工具、串行环境适配 |
+| `runtime/package.json`、`package-lock.json`、`build.mjs` | 依赖锁定、浏览器打包、生成摘要与许可 |
+| `src/UI/dsh-runtime.js`、`dsh.js` | 预构建运行时和 Worker 消息桥，随 EXE 部署 |
+| `src/Harness/DshSession.cs`、`src/DSH-NOTICES.txt` | 桌面端协议、超时与步骤校验，运行时清单及许可 |
+| `src/Harness/PartPlan.cs`、`PlanValidator.cs` | 独立尺寸解析、单位换算和模型计划校验 |
 | `src/Harness/PartScript.cs` | SWBasic 模板、脚本摘要、临时文件保护与步骤索引 |
 | `src/Harness/CadKnowledge.cs` | 本地规则、接口资料和只读 MCP 标准输入输出服务 |
 | `src/Harness/CadTasks.cs`、`TaskLedger.cs` | 编排、授权、互斥、SQLite 派发记录及异常恢复 |
 | `src/Harness/PartBridge.cs`、`PartInspection.cs` | COM 现场指纹、单次派发、特征与解析几何回读 |
 | `src/Host/CadDialogs.cs` | 原生确认窗口、导出和人工结束 |
 | `tests/Harness/`、`tests/ScriptCheck/`、`tests/check_scripts.py` | C# 任务与模拟服务集成、转换后 VB 调用测试。Compat.cs 只在 Linux 测试时替代 Windows 专用组件 |
-| `tests/cad_smoke.py`、`tests/dsh-probe.mjs` | WebView 界面模拟与外部 DSH SDK 兼容性探针 |
+| `runtime/test.mjs`、`tests/worker-fixture.mjs` | 对预构建 DSH 执行独立测试、与 C# 任务服务联测 |
+| `tests/cad_smoke.py`、`tests/dsh_smoke.py`、`tests/dsh-probe.mjs` | 任务卡、Chromium Worker 和可选外部 SDK 兼容性探针 |
 | `dist/AI_CAD_Assistant-win-x64.zip` | 便携运行包，包含 EXE、配置、WebView2 SDK 运行库、原生加载器和第三方许可说明 |
 | `examples/Cube10mm.swb` | 通过草图和拉伸凸台创建边长 10 mm 的立方体，检查体积 |
 | `docs/SOLIDWORKS-Guide.pdf` | 连接设置、运行步骤、结果核验和故障排查图文说明书 |
@@ -251,7 +268,7 @@ End Sub
 
 ## 开发与验证
 
-安装 .NET 10 SDK 后，在仓库根目录运行以下命令。首次构建需要从 NuGet 下载依赖，开发时也可用 Visual Studio 打开项目文件。
+构建使用 .NET 10 SDK 和仓库内预构建的运行时。运行开发测试另需 Node.js 22 或 24（推荐 24）。在仓库根目录运行以下命令。首次构建需要从 NuGet 下载依赖，开发时也可用 Visual Studio 打开项目文件。
 
 ```powershell
 .\build.cmd
@@ -270,10 +287,24 @@ python tests/markdown_smoke.py
 python tests/settings_smoke.py
 dotnet run --project tests/Harness -- --fixtures artifacts/harness
 python tests/cad_smoke.py
+python tests/dsh_smoke.py
 python tests/check_scripts.py
 ```
 
 如本地已有 Chromium，可以设置环境变量 `CHROMIUM_PATH` 指向它的可执行文件。浏览器交互测试与 Windows 原生窗口测试相互独立。
 
 
-可选 DSH 握手测试需要 Node.js 24.9+，在隔离开发目录安装固定版 @deepseek-ai/dsh@0.2.2-rc.5 后执行 `node tests/dsh-probe.mjs <该包的绝对目录>`。探针仅发 initialize 和 shutdown，不运行用户任务。测试与运行包相互独立。真实 SOLIDWORKS 的成形成功率需单独测量。
+### 重建或检查 DSH
+
+只在修改 DSH 或其适配器时需要重建。提交时一并更新生成的脚本和许可文件。只检查当前产物是否与源码一致时，可跳过 `node build.mjs`，直接运行带 `--check` 的命令。
+
+```powershell
+cd runtime
+npm ci --ignore-scripts
+node build.mjs
+node build.mjs --check
+node test.mjs
+cd ..
+```
+
+可选外部 CLI 握手测试需要 Node.js 24.9+，在隔离开发目录安装固定版 @deepseek-ai/dsh@0.2.2-rc.5 后执行 `node tests/dsh-probe.mjs <该包的绝对目录>`。探针仅发 initialize 和 shutdown，不运行用户任务。测试与运行包相互独立。真实 SOLIDWORKS 的成形成功率需单独测量。
