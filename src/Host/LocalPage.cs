@@ -23,6 +23,8 @@ namespace CadAssistant
             core.Settings.AreHostObjectsAllowed = false;
             core.Settings.IsWebMessageEnabled = true;
             core.Settings.IsZoomControlEnabled = false;
+            core.Settings.IsPasswordAutosaveEnabled = false;
+            core.Settings.IsGeneralAutofillEnabled = false;
             core.Settings.AreDevToolsEnabled = false;
             core.Settings.AreBrowserAcceleratorKeysEnabled = false;
             core.Settings.IsStatusBarEnabled = false;

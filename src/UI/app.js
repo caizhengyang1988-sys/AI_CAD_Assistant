@@ -83,7 +83,7 @@
     const menu = $('model-menu');
     $('model-icon').replaceChildren(modelIcon(active().model));
     $('model-name').textContent = active().model;
-    menu.replaceChildren(node('div', 'menu-label', '选择模型 · 仅演示切换'));
+    menu.replaceChildren(node('div', 'menu-label', '选择模型'));
     for (const name of provider.models) {
       const selected = active().model === name;
       const option = button(name, () => {
@@ -97,7 +97,17 @@
       option.setAttribute('aria-checked', String(selected));
       option.prepend(modelIcon(name));
       if (selected) option.append(icon('tick','tick'));
-      menu.append(option);
+      const row = node('div', 'model-row');
+      row.setAttribute('role', 'none');
+      const configure = tool('配置 ' + name + ' 的 API', 'wrench', () => {
+        closeMenus();
+        SettingsUI.showModel(name, provider.models.indexOf(name));
+      });
+      configure.setAttribute('role', 'menuitem');
+      configure.setAttribute('aria-haspopup','dialog');
+      configure.classList.add('configure');
+      row.append(option, configure);
+      menu.append(row);
     }
   }
   function closeMenus(refocus = false) {
@@ -312,9 +322,14 @@
     if (e.key === 'Escape') {
       if (menu) closeMenus(true);
       else stop();
+    } else if (menu && menu.id === 'model-menu' && ['ArrowRight','ArrowLeft'].includes(e.key)) {
+      e.preventDefault();
+      document.activeElement.closest('.model-row')?.querySelector(
+        e.key === 'ArrowRight' ? '.configure' : '[role=menuitemradio]')?.focus();
     } else if (menu && ['ArrowDown','ArrowUp','Home','End'].includes(e.key)) {
       e.preventDefault();
-      const items = [...menu.querySelectorAll('button')];
+      const gear = document.activeElement.classList.contains('configure');
+      const items = [...menu.querySelectorAll(gear ? '.configure' : 'button:not(.configure)')];
       const i = items.indexOf(document.activeElement);
       const j = e.key === 'Home' ? 0 : e.key === 'End' ? items.length - 1 :
         (i + (e.key === 'ArrowUp' ? -1 : 1) + items.length) % items.length;
@@ -327,5 +342,6 @@
   });
   window.addEventListener('resize', resizeInput);
   CadPlatform.start(addFiles, toast);
+  SettingsUI.start(toast);
   redraw();
 })();

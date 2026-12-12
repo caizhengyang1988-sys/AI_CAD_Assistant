@@ -5,6 +5,7 @@ on:
     paths:
       - 'src/**'
       - 'tests/WindowsSmoke.cs'
+      - 'tests/BridgeSmoke.cs'
       - 'tests/windows-smoke.cmd'
       - 'build.cmd'
       - '.github/workflows/windows.yml'

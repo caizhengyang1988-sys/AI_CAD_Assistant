@@ -13,6 +13,8 @@ namespace CadAssistant
     {
         private readonly WebView2 view = new WebView2 { Dock = DockStyle.Fill, DefaultBackgroundColor = Color.White };
         private readonly JavaScriptSerializer serializer = new JavaScriptSerializer();
+        private readonly SettingsController settings;
+        private readonly string dataRoot;
         private int frame;
         private bool showingDialog;
         private const int HitTest = 0x84, LeftButtonDown = 0xA1, Caption = 2;
@@ -24,9 +26,16 @@ namespace CadAssistant
         [StructLayout(LayoutKind.Sequential)]
         private struct Margins { public int Left, Right, Top, Bottom; }
 
-        internal AssistantWindow()
+        internal AssistantWindow() : this(Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AI_CAD_Assistant")) { }
+
+        // Tests supply an isolated profile without touching the user's API settings.
+        internal AssistantWindow(string root)
         {
             Text = "AI 建模助手";
+            dataRoot = root;
+            settings = new SettingsController(this, Reply, dataRoot);
+            FormClosed += (_, __) => settings.Dispose();
             Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
             TopMost = true;
             FormBorderStyle = FormBorderStyle.None;
@@ -91,8 +100,7 @@ namespace CadAssistant
             base.OnShown(e);
             try
             {
-                var profile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                    "AI_CAD_Assistant", "WebView2");
+                var profile = Path.Combine(dataRoot, "WebView2");
                 var env = await CoreWebView2Environment.CreateAsync(null, profile);
                 if (IsDisposed) return;
                 await view.EnsureCoreWebView2Async(env);
@@ -149,6 +157,7 @@ namespace CadAssistant
                     case "close": Close(); break;
                     case "pin": TopMost = !TopMost; Reply("pin", TopMost); break;
                     case "ready": Reply("pin", TopMost); break;
+                    case "settings": settings.Receive(cmd.value); break;
                     case "pick":
                         showingDialog = true;
                         Reply("files", FileDialogs.Pick(this, cmd.value == "cad"));

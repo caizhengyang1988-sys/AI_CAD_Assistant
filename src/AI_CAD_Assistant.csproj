@@ -6,7 +6,7 @@
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <LangVersion>latest</LangVersion>
     <RootNamespace>CadAssistant</RootNamespace>
-    <Version>0.1.0</Version>
+    <Version>0.2.0</Version>
     <Product>AI 建模助手</Product>
     <Description>SOLIDWORKS 建模助手 · 本地交互预览</Description>
     <ApplicationIcon>Host/Assistant.ico</ApplicationIcon>
@@ -17,6 +17,8 @@
   </PropertyGroup>
   <ItemGroup>
     <Reference Include="System.Drawing"/>
+    <Reference Include="System.Security"/>
+    <Reference Include="Microsoft.CSharp"/>
     <Reference Include="System.Windows.Forms"/>
     <Reference Include="System.Web.Extensions"/>
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all"/>

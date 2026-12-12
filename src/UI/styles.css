@@ -182,3 +182,65 @@ dialog .actions { justify-content:flex-end }
   .shortcuts button { height:36px }
 }
 @media(prefers-reduced-motion:reduce) { .spinner { animation:none } }
+
+/* Keep independent actions for switching and configuring a model. */
+#model-menu { width:min(306px,calc(100% - 20px)); right:10px }
+#model-menu .model-row { display:flex; gap:3px; align-items:center }
+#model-menu .model-row [role=menuitemradio] { min-width:0; flex:1; gap:9px; padding:10px; white-space:nowrap }
+#model-menu .configure { width:36px; height:36px; padding:0; justify-content:center; color:#637692 }
+#model-menu .configure:hover { color:var(--accent); background:#e7efff }
+#model-menu .configure svg { width:18px; height:18px; stroke-width:1.8 }
+#sw-status .dot,.sw-row .dot { display:inline-block; background:#99a6b6; box-shadow:0 0 0 3px #eff2f6 }
+#sw-status.online .dot,#sw-dialog.online .dot { background:#13a374; box-shadow:0 0 0 3px #dff8ef }
+#sw-status.online { color:#23755f }
+dialog.config { width:min(462px,94vw); padding:0; overflow:hidden; max-height:min(92vh,800px) }
+dialog.config[open] { display:flex; flex-direction:column }
+.config .dialog-title { flex:none; min-height:59px; padding:0 15px 0 22px; border-bottom:1px solid var(--line); margin:0 }
+.config h3 { font-size:18px; letter-spacing:-.25px }
+.config-body { padding:19px 22px; overflow:auto; min-height:0 }
+.config .field { display:block; font-size:14px; font-weight:600; margin:17px 0 8px }
+.field-head { display:flex; align-items:baseline; justify-content:space-between }
+.model-identity { display:flex; align-items:center; gap:10px; color:#25436b; font-weight:600; font-size:16px }
+.config .control { border:1px solid #cbd6e3; background:#fff; border-radius:8px; height:40px; width:100%; padding:0 11px; font:14.5px "Segoe UI","Microsoft YaHei UI","Noto Sans CJK SC",sans-serif; color:#23395b; outline:none; min-width:0 }
+.config .control:focus { border-color:#5888ef; box-shadow:0 0 0 3px #407bff11 }
+.config .control:disabled { background:#f6f8fb }
+.config button:disabled { opacity:.52 }
+.config button { font-size:14px }
+.config .secret { position:relative }
+#api-key { padding-right:48px }
+#reveal { position:absolute; right:4px; top:4px; color:#587196; width:33px; height:32px }
+#reveal svg { width:18px; height:18px }
+.config .check { display:flex; align-items:center; gap:6px; padding-top:13px; font-size:14px; color:#425879; cursor:pointer }
+.config input[type=checkbox] { margin:0; width:16px; height:16px; accent-color:var(--accent) }
+.explain { display:flex; gap:9px; margin-top:18px; background:#f1f6ff; color:#49648c; font-size:13px; line-height:1.7; border-radius:9px; padding:11px 12px }
+.explain svg { height:17px; width:17px; color:var(--accent); margin-top:2px }
+.config-actions { flex:none; display:flex; gap:9px; align-items:center; padding:14px 22px; border-top:1px solid var(--line) }
+.config-actions span { flex:1 }
+.config .action { padding:8px 15px; border-radius:8px }
+.config .strong { color:white; background:#275de2; border-color:#255cdd }
+.config .strong:not(:disabled):hover { color:#fff; background:#184ac7 }
+.config .text-action { color:var(--accent); font-size:13px; padding:5px }
+#api-clear { color:#ba3448 }
+.config .feedback { margin-top:12px; font-size:13px; line-height:1.6; color:#335583; overflow-wrap:anywhere; user-select:text }
+.feedback.error { color:#b63346 }
+.feedback.success { color:#067554 }
+.sw-row { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:12px 14px; background:#f5f8fc; border:1px solid #e5ecf5; border-radius:11px }
+.sw-row b { display:flex; align-items:center; font-size:15px; gap:9px; font-weight:600 }
+.sw-row small { display:block; margin:5px 0 0 15px; font-size:12px; user-select:text }
+.sw-help { display:block; margin-top:7px; color:#6b7b93 }
+.file-row { display:flex; align-items:center; gap:9px }
+.fields { display:grid; grid-template-columns:1fr 1fr; gap:14px }
+.fields>div { min-width:0 }
+#sw-entry-list { margin-top:9px }
+@media(max-width:400px) {
+  #model-menu { font-size:13px; width:calc(100% - 12px); right:6px }
+  #model-menu .model-row [role=menuitemradio] { padding:8px 6px; gap:6px }
+  .config .dialog-title { min-height:49px; padding-inline:14px 7px }
+  .config h3 { font-size:16px }
+  .config-body,.config-actions { padding:13px }
+  .config-actions { gap:5px }
+  .config .action { padding:8px 10px; font-size:13px }
+  .sw-row { padding:10px }
+  .sw-row b { font-size:13px }
+  .sw-row small { margin-left:0 }
+}

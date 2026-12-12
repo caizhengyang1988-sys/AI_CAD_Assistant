@@ -20,12 +20,11 @@ internal class WindowsSmoke
     [STAThread]
     static int Main()
     {
-        Environment.SetEnvironmentVariable("WEBVIEW2_USER_DATA_FOLDER",
-            Path.Combine(Path.GetTempPath(), "AssistantTest-" + Guid.NewGuid()));
+        string root = Path.Combine(Path.GetTempPath(), "AssistantTest-" + Guid.NewGuid());
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         var type = Assembly.LoadFrom("AI_CAD_Assistant.exe").GetType("CadAssistant.AssistantWindow", true);
-        using (Form form = (Form)Activator.CreateInstance(type, true))
+        using (Form form = (Form)Activator.CreateInstance(type, BindingFlags.Instance | BindingFlags.NonPublic, null, new object[] { root }, null))
         using (var timer = new Timer { Interval = 200 })
         {
             var web = (WebView2)form.Controls[0];
@@ -63,6 +62,35 @@ internal class WindowsSmoke
                     await Task.Delay(500);
                     if (form.TopMost) throw new Exception("Window bridge did not receive pin event.");
                     Console.WriteLine("PASS Native pin switch");
+                    await BridgeSmoke.Run(type.Assembly, root);
+                    await web.ExecuteScriptAsync("document.querySelector('#model').click();" +
+                        "document.querySelector('.configure').click()");
+                    await Task.Delay(450);
+                    if (await web.ExecuteScriptAsync("document.querySelectorAll('.configure').length===4 && " +
+                        "document.querySelector('#api-dialog').open") != "true") throw new Exception("Wrench dialog missing.");
+                    string secret = Guid.NewGuid().ToString("N");
+                    await web.ExecuteScriptAsync("document.querySelector('#api-url').value='https://example.com/v1';" +
+                        "document.querySelector('#api-key').value='" + secret + "';document.querySelector('#api-save').click()");
+                    await Task.Delay(650);
+                    var path = Path.Combine(root, "Settings", "ds-flash.dat");
+                    var bytes = File.ReadAllBytes(path);
+                    if (Encoding.UTF8.GetString(bytes).Contains(secret)) throw new Exception("Plaintext key on disk.");
+                    var clear = System.Security.Cryptography.ProtectedData.Unprotect(bytes, Encoding.UTF8.GetBytes("ds-flash"),
+                        System.Security.Cryptography.DataProtectionScope.CurrentUser);
+                    if (!Encoding.UTF8.GetString(clear).Contains(secret)) throw new Exception("Key not persisted.");
+                    await web.ExecuteScriptAsync("document.querySelector('#model').click();document.querySelector('.configure').click()");
+                    await Task.Delay(450);
+                    if (await web.ExecuteScriptAsync("document.querySelector('#api-key').value==='' && " +
+                        "!document.querySelector('#api-delete-row').hidden && document.querySelector('#api-url').value==='https://example.com/v1' && " +
+                        "!JSON.stringify(localStorage).includes('" + secret + "')") != "true") throw new Exception("Key readback failed.");
+                    Console.WriteLine("PASS WebView model settings use Windows DPAPI without returning the stored key");
+                    await web.ExecuteScriptAsync("document.querySelector('#api-dialog').close();document.querySelector('#sw-status').click()");
+                    await Task.Delay(400);
+                    if (await web.ExecuteScriptAsync("document.querySelector('#sw-dialog').open && " +
+                        "document.querySelector('#sw-run').disabled && !document.querySelector('#sw-status').classList.contains('online')") != "true")
+                        throw new Exception("Initial SOLIDWORKS state incorrect.");
+                    await web.ExecuteScriptAsync("document.querySelector('#sw-dialog').close()");
+                    Console.WriteLine("PASS Connection panel defaults to disconnected");
                     waiting = true;
                     await web.ExecuteScriptAsync("document.querySelector('#add').click();document.querySelector('#pick-cad').click()");
                     for (int i = 0; i < 50 && !opened; i++) await Task.Delay(200);
