@@ -20,7 +20,6 @@ namespace CadAssistant
         private List<object> committed;
         private readonly Queue<string> recent = new Queue<string>();
         internal PlanRecovery(Action<string> progress) { this.progress = progress; }
-        internal int Stalls => Math.Max(repeats, failures / 2);
         internal void Start(Design d)
         {
             design = d; working = null; Reset();

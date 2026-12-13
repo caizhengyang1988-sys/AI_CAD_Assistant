@@ -32,7 +32,7 @@ internal class WindowsSmoke
             int ticks = 0;
             timer.Tick += delegate
             {
-                if (++ticks > 300) { Console.Error.WriteLine("Desktop test timed out."); Environment.Exit(2); }
+                if (++ticks > 480) { Console.Error.WriteLine("Desktop test timed out."); Environment.Exit(2); }
                 var popup = GetLastActivePopup(form.Handle);
                 if (popup == IntPtr.Zero || popup == form.Handle) return;
                 var title = new StringBuilder(256);
@@ -128,6 +128,10 @@ internal sealed class ChatFixture : IDisposable
         throw new Exception(message);
     }
 
+    private readonly System.Diagnostics.Stopwatch sinceResponse = new System.Diagnostics.Stopwatch();
+    private readonly System.Collections.Generic.List<long> retryIntervals = new System.Collections.Generic.List<long>();
+    private bool measureRetry;
+
     private async Task Round(string script, string expected, string answer, string contentType,
         string status, string route, string header, params string[] required)
     {
@@ -135,6 +139,13 @@ internal sealed class ChatFixture : IDisposable
         await web.ExecuteScriptAsync(script);
         if (await Task.WhenAny(incoming, Task.Delay(12000)) != incoming)
             throw new Exception("No request to " + route + " for " + expected);
+        if (measureRetry)
+        {
+            long ms = sinceResponse.ElapsedMilliseconds;
+            retryIntervals.Add(ms);
+            if (ms < 1800 || ms >= 3800)
+                throw new Exception("Retry interval outside tolerance (ms): " + string.Join(",", retryIntervals));
+        }
         using (var client = await incoming)
         using (var stream = client.GetStream())
         {
@@ -169,6 +180,7 @@ internal sealed class ChatFixture : IDisposable
                 "; charset=utf-8\r\nConnection: close\r\nContent-Length: " + payload.Length + "\r\n\r\n");
             await stream.WriteAsync(h, 0, h.Length);
             await stream.WriteAsync(payload, 0, payload.Length);
+            sinceResponse.Restart();
         }
         await Until(expected, "Unexpected render for " + expected);
     }
@@ -205,23 +217,39 @@ internal sealed class ChatFixture : IDisposable
         await Until(saved, "Model save failed.");
         var serializer = new System.Web.Script.Serialization.JavaScriptSerializer();
         Func<object,string> reply = obj => serializer.Serialize(new {choices=new[]{new {message=new{reasoning_content="display-only-fixture",content=serializer.Serialize(obj)}}}});
+        var version = AssemblyName.GetAssemblyName("AI_CAD_Assistant.exe").Version.ToString(3);
+        await Until("byId('app-version').textContent==='v" + version + "'", "Wrong title bar version.");
+        // Time actual requests against the loopback server, including both recovery paths.
         await Round("byId('cad-example').click();byId('send').click()","true",
+            "{}",json,"503 Service Unavailable",chat,bearer,"SOLIDWORKS");
+        measureRetry = true;
+        await Round("void 0","true","{}",json,"429 Too Many Requests",chat,bearer,"SOLIDWORKS");
+        for (int i = 0; i < 10; i++)
+            await Round("void 0","true",reply(new {invalid=true}),json,ok,chat,bearer,"SOLIDWORKS");
+        await Round("void 0","true",
             reply(new {title="Chair",summary="Seat",intent="build",skills=new[]{"furniture-design"},
                 parameters=new[]{new{id="W",label="width",value=440,source="estimate"}},parts=new[]{new{id="seat",name="Seat"}}}),
             json,ok,chat,bearer,"SOLIDWORKS");
+        measureRetry = false;
         await Round("void 0","true",
             reply(new {steps=new[]{new {part="seat",op="box",at=new[]{0,440},size=new[]{440,40,440}}}}),
             json,ok,chat,bearer,"Chair","profile");
+        measureRetry = true;
         await Round("void 0","true",
             reply(new {replaceStep=1,steps=new[]{new {part="seat",op="box",at=new[]{0,440,0},size=new[]{440,40,440}}}}),
             json,ok,chat,bearer,"replaceStep","[X,Y,Z]");
+        measureRetry = false;
         Console.WriteLine("PASS native feature correction for missing coordinate");
         await Round("void 0","true", reply(new {status="revise",summary="Back missing",issues=new[]{"Add back panel"}}),
             json,ok,chat,bearer,"image_url","data:image/png;base64,iVBOR","F1");
+        measureRetry = true;
         await Round("void 0","true",reply(new {steps=new[]{
             new {part="seat",op="box",at=new[]{0,440,0},size=new[]{440,40,440}},
             new {part="seat",op="box",at=new[]{0,650,-200},size=new[]{440,400,40}}}}),
             json,ok,chat,bearer,"Add back panel","profile");
+        measureRetry = false;
+        if (retryIntervals.Count != 14) throw new Exception("Missing retry interval");
+        Console.WriteLine("PASS fixed retries v" + version + " (ms) " + string.Join(",",retryIntervals));
         await Round("void 0","document.querySelector('.job-code pre')?.textContent.includes('Build2(') && !byId('new').disabled",
             reply(new {status="pass",summary="Back added",issues=new string[0]}),json,ok,chat,bearer,"image_url","data:image/png;base64,iVBOR","F2");
         await Until("document.querySelector('.review-detail')?.textContent.includes('Back added') && !JSON.stringify(localStorage).includes('data:image/png;base64,iVBOR')","Review or privacy check failed");

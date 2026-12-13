@@ -153,7 +153,6 @@ namespace CadAssistant
                         };
                         Func<string, string, string, CancellationToken, Task<string>> invoke = async (rules, prompt, image, ct) =>
                         {
-                            int failures = 0;
                             var owner = session;
                             while (true)
                             {
@@ -178,7 +177,8 @@ namespace CadAssistant
                                     reply("cadThinking",new { id=ticketId, round, label, text=value });
                                     sent=len; timer.Restart();
                                 };
-                                trace("请求 " + round + " · " + label);
+                                trace("请求 " + round + " · " + label + " · 等待模型响应");
+                                var apiTime = System.Diagnostics.Stopwatch.StartNew();
                                 using (var call = CancellationTokenSource.CreateLinkedTokenSource(ct))
                                 {
                                     call.CancelAfter(TimeSpan.FromSeconds(profile.options.timeout));
@@ -195,11 +195,15 @@ namespace CadAssistant
                                     catch (ChatError ex) when (ex.Transient) { trace(ex.Message); }
                                     catch (Exception ex) when (ex is IOException || ex is System.Net.Http.HttpRequestException)
                                     { trace("模型连接中断，检查网络后将自动重试"); }
-                                    finally { publish(true); }
+                                    finally
+                                    {
+                                        apiTime.Stop();
+                                        publish(true);
+                                        if (!ct.IsCancellationRequested)
+                                            trace("模型请求 " + round + " 耗时 " + apiTime.ElapsedMilliseconds + " ms");
+                                    }
                                 }
-                                var seconds = Math.Min(120, 5 << Math.Min(5, failures++));
-                                trace("暂时无法连接 · " + seconds + " 秒后重试当前请求，可暂停或停止");
-                                await Task.Delay(seconds * 1000,ct);
+                                await owner.WaitForRetry("连接重试");
                             }
                         };
                         session = new DshSession(reply, trace,

@@ -73,21 +73,29 @@ namespace CadAssistant
                 var id=aircraft.design.parts[i].id;
                 Check(s.Contains("分部件模式") && s.Contains("仅返回 "+id),"segmentation");
                 return Task.FromResult(Json(new{steps=items.Where(x=>ChatProtocol.Text(x,"part")==id).ToArray()}));
-            },CancellationToken.None,null,(ms,ct)=>{delayed++;return Task.CompletedTask;});
+            },CancellationToken.None,null,(ms,ct)=>{Check(ms==2000,"fixed segmentation retry");delayed++;return Task.CompletedTask;});
             plan=await worker.Pump(session.Plan("民航客机",true,"test"),session.Receive);
-            Check(delayed>0 && n==25+aircraft.design.parts.Length && plan.BodyCount==aircraft.BodyCount,"recovery past 22 turns");
+            Check(delayed==24 && n==25+aircraft.design.parts.Length && plan.BodyCount==aircraft.BodyCount,"recovery past 22 turns");
             using(var stop=new CancellationTokenSource()){
                 worker=new WorkerFixture();n=0;
+                // Only resume after the pause is installed, never race on the request counter.
+                stop.CancelAfter(15000);
+                var paused=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
                 DshSession held=null;
                 held=new DshSession(worker.Send,_=>{},(s,t,ct)=>{
-                    if(++n==1)held.Pause(true);
-                    return Task.FromResult(Sample("cube",n==1?"design":"geometry"));
-                },stop.Token);
-                var job=worker.Pump(held.Plan("pause",true,"test"),held.Receive);
-                for(int k=0;k<120 && n==0;k++)await Task.Delay(40);
+                    if(++n==1)return Task.FromResult("{}");
+                    return Task.FromResult(Sample("cube",n==2?"design":"geometry"));
+                },stop.Token,null,(ms,ct)=>{
+                    Check(ms==2000 && held.Pause(true),"pause during fixed retry");
+                    paused.TrySetResult(true);
+                    return Task.CompletedTask;
+                });
+                var job=Task.Run(()=>worker.Pump(held.Plan("pause",true,"test"),held.Receive));
+                Check(await Task.WhenAny(paused.Task,job,Task.Delay(10000))==paused.Task,"entered retry");
+                await Task.Delay(100);
                 Check(n==1 && !job.IsCompleted,"pause held");
                 held.Pause(false);
-                Check((await job).preview && n==2,"resumed");
+                Check((await job).preview && n==3,"resumed");
             }
             using(var stop=new CancellationTokenSource()){
                 n=0; worker=new WorkerFixture();

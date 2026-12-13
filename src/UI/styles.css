@@ -24,6 +24,8 @@ small { color:var(--hint); font-size:13px; line-height:1.55 }
 #app { position:relative; height:100vh; display:flex; flex-direction:column; background:#fff; min-width:300px; overflow:hidden }
 body.browser { background:#eef2f7; display:grid; place-content:center; min-height:100vh }
 body.browser #app { width:min(556px,100vw); height:min(823px,100vh); box-shadow:0 9px 40px #11294d1a; border-radius:14px }
+#app-version { display:inline-block; font-size:12px; font-weight:400; color:var(--text); white-space:nowrap }
+@media(max-width:410px) { #app-version { display:block; font-size:11px } }
 header { display:flex; align-items:center; padding:0 10px 0 21px; min-height:63px; border-bottom:1px solid var(--line); gap:1px }
 h1 { flex:1; font-size:19px; font-weight:650; margin-left:10px }
 .brand { width:30px; height:30px }
