@@ -17,6 +17,25 @@ internal class WindowsSmoke
     [DllImport("user32.dll")]
     static extern bool PostMessage(IntPtr window, uint message, IntPtr wp, IntPtr lp);
 
+    private static void VerifyEmbeddedUi(Assembly app)
+    {
+        string root = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "..", "src", "UI");
+        var paths = Directory.GetFiles(root);
+        if (paths.Length == 0) throw new Exception("Missing UI source files.");
+        foreach (var path in paths)
+        {
+            string name = Path.GetFileName(path);
+            using (var embedded = app.GetManifestResourceStream("UI/" + name))
+            using (var disk = File.OpenRead(path))
+            using (var sha = System.Security.Cryptography.SHA256.Create())
+            {
+                if (embedded == null || !System.Linq.Enumerable.SequenceEqual(sha.ComputeHash(embedded), sha.ComputeHash(disk)))
+                    throw new Exception("Embedded file does not match source: " + name);
+            }
+        }
+        Console.WriteLine("PASS embedded UI matches " + paths.Length + " source files");
+    }
+
     [STAThread]
     static int Main()
     {
@@ -24,6 +43,7 @@ internal class WindowsSmoke
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         var type = Assembly.LoadFrom("AI_CAD_Assistant.exe").GetType("CadAssistant.AssistantWindow", true);
+        VerifyEmbeddedUi(type.Assembly);
         using (Form form = (Form)Activator.CreateInstance(type, BindingFlags.Instance | BindingFlags.NonPublic, null, new object[] { root }, null))
         using (var timer = new Timer { Interval = 200 })
         {
@@ -231,6 +251,7 @@ internal sealed class ChatFixture : IDisposable
                 parameters=new[]{new{id="W",label="width",value=440,source="estimate"}},parts=new[]{new{id="seat",name="Seat"}}}),
             json,ok,chat,bearer,"SOLIDWORKS");
         measureRetry = false;
+        await Until("document.querySelector('.current-result')?.textContent.includes('Seat') && !document.querySelector('.cad-thinking').open && !document.querySelector('.live-scene canvas')", "Missing design summary before geometry.");
         await Round("void 0","true",
             reply(new {steps=new[]{new {part="seat",op="box",at=new[]{0,440},size=new[]{440,40,440}}}}),
             json,ok,chat,bearer,"Chair","profile");
@@ -242,6 +263,9 @@ internal sealed class ChatFixture : IDisposable
         Console.WriteLine("PASS native feature correction for missing coordinate");
         await Round("void 0","true", reply(new {status="revise",summary="Back missing",issues=new[]{"Add back panel"}}),
             json,ok,chat,bearer,"image_url","data:image/png;base64,iVBOR","F1");
+        await Until("document.querySelector('.cad-current .live-scene canvas')?.width>0 && document.querySelector('.current-result')?.textContent.includes('Add back panel') && !document.querySelector('.cad-thinking').open", "No latest result with geometry while revising.");
+        await Until("document.querySelector('.job-progress')?.textContent.includes('17') && document.querySelector('.current-result')?.textContent.includes('Add back panel')", "New request overwrote review result.");
+        Console.WriteLine("PASS live geometry and latest result through retry with details collapsed");
         measureRetry = true;
         await Round("void 0","true",reply(new {steps=new[]{
             new {part="seat",op="box",at=new[]{0,440,0},size=new[]{440,40,440}},
@@ -254,6 +278,9 @@ internal sealed class ChatFixture : IDisposable
             reply(new {status="pass",summary="Back added",issues=new string[0]}),json,ok,chat,bearer,"image_url","data:image/png;base64,iVBOR","F2");
         await Until("document.querySelector('.review-detail')?.textContent.includes('Back added') && !JSON.stringify(localStorage).includes('data:image/png;base64,iVBOR')","Review or privacy check failed");
         await Until("document.querySelector('.cad-thinking:not([open])')?.textContent.includes('display-only-fixture') && !JSON.stringify(localStorage).includes('display-only-fixture')","Provider disclosure or isolation failed");
+        await web.ExecuteScriptAsync("document.querySelector('.cad-thinking summary').click()");
+        await Until("document.querySelector('.cad-thinking').open && document.querySelectorAll('.thinking-log section').length===16 && !document.querySelector('.live-scene canvas') && document.querySelector('.cad-card canvas')?.width>0","Incomplete history or duplicate geometry.");
+        Console.WriteLine("PASS full 16 response details and final geometry handoff");
         Console.WriteLine("PASS transient model detail and collapsed display");
         Console.WriteLine("PASS preview image, vision correction, second review, new script and image isolation");
         await web.ExecuteScriptAsync("byId('task-history').click()");

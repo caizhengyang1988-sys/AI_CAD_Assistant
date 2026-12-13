@@ -1,6 +1,6 @@
 # AI 建模助手 · AI_CAD_Assistant
 
-**Windows x64 · v0.9.1 · 连续修订固定等待 2 秒**
+**Windows x64 · v0.9.2 · 最新结果与实时几何示意**
 
 [下载 Windows 运行包](https://github.com/caizhengyang1988-sys/AI_CAD_Assistant/raw/refs/heads/main/dist/AI_CAD_Assistant-win-x64.zip) · [使用与验收指南](docs/Harness-Guide.md) · [SOLIDWORKS 连接说明](docs/SOLIDWORKS-Guide.pdf) · [校验值](dist/SHA256SUMS) · [源码](src/) · [自动化测试](tests/)
 
@@ -13,11 +13,17 @@
 
 上图由自动化测试数据生成。产品名称不决定脚本，示例只提供提示词。九份模拟模型响应放在 tests/Plans，仅用于开发测试，不随程序分发。实际造型和规划质量取决于大模型与几何操作的适用范围。
 
-## 0.9.1 更新说明
+## 0.9.2 更新说明
 
-完全退出旧版，将整个 ZIP 解压到新目录，启动该目录下的 AI_CAD_Assistant.exe。核对左上角版本为 **v0.9.1**。旧目录和旧快捷方式仍会打开原来的版本。模型配置和任务记录沿用当前 Windows 账户的数据。
+完全退出旧版，将整个 ZIP 解压到新目录，启动该目录下的 AI_CAD_Assistant.exe。核对左上角版本为 **v0.9.2**。旧目录和旧快捷方式仍会打开原来的版本。模型配置和任务记录沿用当前 Windows 账户的数据。
 
-修复了连续修订时本地等待按失败次数翻倍的问题。建模计划校验失败、几何需要修改、复核响应不完整或连接暂时失败时，每次重试前均固定等待 **2 秒**。正常推进到下一步时不加等待。“思考与执行详情”分别显示本地等待和模型请求耗时。整轮时间还包括网络、模型生成、截图和校验耗时。
+建模时，**最新结果** 会显示最近完成的步骤、部件或校验问题。遇到重试、计时和新请求，这条结果会留在原位。通过校验的局部特征、分组或完整方案可立即拖动旋转。当前示意仅供观察，完整方案仍须通过原有校验和权限检查。
+
+<p><img src="docs/progress.png" width="420" alt="仅生成模式下的最新几何示意，来自办公椅自动化测试"></p>
+
+上图使用模拟响应展示运行中的界面。点击 **思考与执行详情** 可按顺序回看本次任务从第一步开始的记录。
+
+保留 v0.9.1 的固定等待。建模计划校验失败、几何需要修改、复核响应不完整或连接暂时失败时，每次重试前均固定等待 **2 秒**。正常推进到下一步时不加等待。“思考与执行详情”分别显示本地等待和模型请求耗时。整轮时间还包括网络、模型生成、截图和校验耗时。
 
 ## 规划出错后会怎样
 
@@ -25,7 +31,7 @@
 - 官方 DeepSeek Chat Completions 建模请求使用 [JSON Output](https://api-docs.deepseek.com/zh-cn/guides/json_mode/)。程序会规范尾逗号和部分公式引号，按依赖排序参数，支持无圆角矩形的平面旋转、阵列逐项坐标和复用相同部件。不会补猜缺少的坐标、忽略相互冲突的部件或绕过校验。
 - 出错时可只替换出错步骤。连续不完整的输出会触发分部件规划，逐组检查并保留进度。合并结果须重新通过 MCP、编译摘要、空间检查和已选的复核流程。
 - **可恢复的规划错误持续自动修订，期间会产生 API 费用。** 若持续出现相同错误或限流，请暂停检查，以免重复计费。点 **暂停** 可阻止后续模型请求，当前请求仍可完成。点 **继续** 恢复。点 **停止** 或按 Esc 取消，已有可保留的未通过几何时保存为草案。鉴权失败、余额不足、配置或本地运行时异常需要先处理。SOLIDWORKS 不会因此重复派发。
-- 思考文本取自接口返回的显示字段，仅驻留当前窗口内存，按任务保留最近 12 次提供文本的请求，每次至多 32,000 字符。不进入对话持久化、任务数据库、复制诊断或后续规划请求。详见 [DeepSeek 思考模式](https://api-docs.deepseek.com/zh-cn/guides/thinking_mode/)。
+- 思考文本取自接口返回的显示字段，当前窗口中可展开查看本次任务各轮返回的显示内容。关闭窗口后不保留。不进入对话持久化、任务数据库、复制诊断或后续规划请求。详见 [DeepSeek 思考模式](https://api-docs.deepseek.com/zh-cn/guides/thinking_mode/)。
 
 ## 如何发现缺件和错位
 
@@ -239,6 +245,8 @@ End Sub
 
 | 路径 | 作用 |
 | --- | --- |
+| `AGENTS.md` | 主分支交付和运行包核对约定 |
+| `docs/progress.png`、`tests/recovery_smoke.py` | 建模进度实测截图及折叠、展开、实时示意和小窗口测试 |
 | `docs/Harness-Guide.md`、`docs/harness.png` | 建模使用、验收与数据边界，任务卡示例 |
 | `src/UI/preview.js`、`earcut.min.js` | 近似几何网格、带孔轮廓三角化、深度缓冲与旋转交互 |
 | `runtime/skills.mjs` | 通用规划、参数、专业设计和核验方法 |
@@ -322,7 +330,7 @@ End Sub
 .\tests\windows-smoke.cmd
 ```
 
-构建目录是 `artifacts\win-x64`。Windows 测试在单独的进程和测试目录中载入编译后的窗体，调起并取消原生打开窗口。测试使用临时凭据、独立用户数据目录和仅绑定本机回环地址的 HTTP 服务验证 DPAPI、请求头、协议、SSE、上下文及错误处理。CI 还校验同版本已提交 ZIP 并在解压目录中重复测试。测试不会调用付费账号。自动化测试中的 SOLIDWORKS 接口使用模拟对象，不会打开用户的零件。真实 VBA 互操作需要在本机安装 SOLIDWORKS 后按上文联调。
+构建目录是 `artifacts\win-x64`。Windows 测试在单独的进程和测试目录中载入编译后的窗体，调起并取消原生打开窗口。测试使用临时凭据、独立用户数据目录和仅绑定本机回环地址的 HTTP 服务验证 DPAPI、请求头、协议、SSE、上下文及错误处理。主分支 CI 对已提交 ZIP 核对校验值、程序版本及内嵌界面文件，并在解压目录中重复测试。版本不符会阻止测试通过。测试不会调用付费账号。自动化测试中的 SOLIDWORKS 接口使用模拟对象，不会打开用户的零件。真实 VBA 互操作需要在本机安装 SOLIDWORKS 后按上文联调。
 
 浏览器预览不持久化模型设置和密钥，不会调用模型。仅检查布局时，可用 Edge 打开 `src/UI/index.html`。浏览器预览隐藏桌面专属的置顶、最小化与关闭按钮，文件选择、复制和文本导出使用浏览器接口。界面测试需要 Python 3.10+ 和 Playwright。
 
@@ -335,6 +343,7 @@ python tests/settings_smoke.py
 dotnet run --project tests/Harness -- --fixtures artifacts/harness
 python tests/cad_smoke.py
 python tests/review_smoke.py
+python tests/recovery_smoke.py
 python tests/dsh_smoke.py
 python tests/check_scripts.py
 ```

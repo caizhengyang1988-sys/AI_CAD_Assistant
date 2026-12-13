@@ -58,7 +58,11 @@ namespace CadAssistant
                 Check(n==3 && s.Contains("半短边") && s.Contains("replaceStep"),"targeted radius repair");
                 return Task.FromResult(Json(new{replaceStep=steps.Length,steps=new[]{original}}));
             },CancellationToken.None);
+            var snapshots=new List<PartPlan>();
+            session.PreviewChanged=(p,label)=>snapshots.Add(p);
             var plan=await worker.Pump(session.Plan("办公椅",true,"test"),session.Receive);
+            Check(snapshots.Count==2 && snapshots[0].preview && snapshots[0].BodyCount>0 &&
+                snapshots[0].BodyCount<plan.BodyCount && snapshots[1]==plan,"only validated prefix then complete chair preview");
             Check(n==3 && Json(plan.steps)==Json(Tests.Fixture("chair").steps),"preserve other chair steps");
             var aircraft=Tests.Fixture("airliner");
             var items=PlanValidator.List(PlanValidator.Parse(Sample("airliner","geometry")),"steps");
@@ -74,7 +78,12 @@ namespace CadAssistant
                 Check(s.Contains("分部件模式") && s.Contains("仅返回 "+id),"segmentation");
                 return Task.FromResult(Json(new{steps=items.Where(x=>ChatProtocol.Text(x,"part")==id).ToArray()}));
             },CancellationToken.None,null,(ms,ct)=>{Check(ms==2000,"fixed segmentation retry");delayed++;return Task.CompletedTask;});
+            snapshots.Clear();
+            session.PreviewChanged=(p,label)=>snapshots.Add(p);
             plan=await worker.Pump(session.Plan("民航客机",true,"test"),session.Receive);
+            Check(snapshots.Count==aircraft.design.parts.Length && snapshots.Last()==plan &&
+                snapshots.Zip(snapshots.Skip(1),(a,b)=>b.BodyCount>a.BodyCount).All(x=>x),"progressive verified part groups");
+            Console.WriteLine("PASS verified partial chair, complete revision and progressive aircraft geometry");
             Check(delayed==24 && n==25+aircraft.design.parts.Length && plan.BodyCount==aircraft.BodyCount,"recovery past 22 turns");
             using(var stop=new CancellationTokenSource()){
                 worker=new WorkerFixture();n=0;

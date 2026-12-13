@@ -176,25 +176,66 @@ window.CadUI = (() => {
     const hint=node('small','','模型返回的思考文本仅在本次窗口中显示。');
     body.append(hint,log);
     panel.append(title,body);
-    const state={panel,paused:false,rounds:0,controls:null};
-    let latest,current;
-    state.refresh=()=>{
+    const snapshot=node('section','cad-current');
+    const heading=node('div','current-heading'), output=node('div','current-result','正在读取建模需求…');
+    heading.append(node('strong','','最新结果'));
+    const stats=node('small');
+    heading.append(stats);
+    output.setAttribute('role','status');
+    const scene=node('div','plan-scene live-scene'),stage=node('small','live-stage');
+    scene.hidden=true;stage.hidden=true;
+    snapshot.append(heading,output,stage,scene);
+    const state={panel,snapshot,paused:false,rounds:0,controls:null};
+    let latest,current,viewer,lastResult='';
+    // The active result survives transport notifications and new model requests.
+    // Keep the complete, ordered display log in memory only, outside turn.trace.
+    const describe=text=>text.replace(/^MCP · (?:design\.review|plan\.validate) · /,'');
+    state.geometry=msg=>{
+      if(!Array.isArray(msg.features)||!msg.features.length||msg.features.length>128)return;
+      scene.hidden=stage.hidden=false;
+      stage.textContent=msg.label+' · 部件 '+msg.parts+'/'+msg.total;
+      stage.title=msg.bodies+' 个实体';
+      if(viewer && !scene.querySelector('canvas')){viewer.dispose();viewer=null;scene.replaceChildren();}
+      if(viewer)viewer.update(msg.features);
+      else viewer=PlanView(scene,msg.features);
+    };
+    state.duplicatesStatus=()=>output.textContent===describe(turn.progress);
+    state.completed=()=>{
+      if(!turn.job && turn.error && viewer){
+        // A verified partial view can still help diagnose a stopped or failed task.
+        stage.textContent='已停止更新 · 仅供查看 · '+stage.textContent;
+        state.keepPreview=true;
+      }else{
+        viewer?.dispose();viewer=null;scene.replaceChildren();scene.hidden=stage.hidden=true;
+      }
+    };
+    state.record=(text,result)=>{
+      if(result)lastResult=describe(text);
+      const value=lastResult||describe(text);
+      if(output.textContent!==value){output.textContent=value;output.scrollTop=0;}
+      output.classList.toggle('issue',/未通过|中断|分离|超时|未完成|发现问题|不完整|HTTP /.test(value));
+      stats.textContent=state.rounds?'累计 '+state.rounds+' 次请求':'';
+      const event=node('p',/未通过|截断|超时/.test(text)?'issue':'',text);
+      log.append(event);
+    };
+    panel.addEventListener('toggle',()=>{if(panel.open)body.scrollTop=body.scrollHeight;});
+    state.refresh=result=>{
       const follow=body.scrollHeight-body.scrollTop-body.clientHeight<48;
-      log.replaceChildren(...turn.trace.slice(-40).map(t=>node('p',/未通过|截断|超时/.test(t)?'issue':'',t)));
-      caption.textContent='思考与执行详情'+(state.rounds?' · '+state.rounds+' 次请求':'');
+      state.record(turn.progress,result);
       if(follow)body.scrollTop=body.scrollHeight;
     };
     state.show=msg=>{
       const follow=body.scrollHeight-body.scrollTop-body.clientHeight<48;
-      if(latest!==msg.round){
-        latest=msg.round;
+      const key=msg.id+'-'+msg.round;
+      if(latest!==key){
+        latest=key;
         const entry=node('section'), heading=node('b','','请求 '+msg.round+' · '+msg.label);
         current=node('p');
-        entry.append(heading,current);body.insertBefore(entry,log);
-        if(body.children.length>14)body.children[1].remove();
-        hint.textContent='模型返回的思考文本 · 仅本次窗口可见，保留最近 12 次';
+        entry.append(heading,current);log.append(entry);
+        hint.textContent='模型返回的思考文本 · 仅本次窗口可见';
       }
-      current.textContent=msg.text;
+      if(msg.append)current.append(document.createTextNode(msg.text));
+      else current.textContent=msg.text;
       if(follow)body.scrollTop=body.scrollHeight;
     };
     live.set(turn,state);
@@ -202,12 +243,19 @@ window.CadUI = (() => {
   }
   function render(turn,reply) {
     const session=live.get(turn);
-    if(session)reply.append(session.panel);
-    if(turn.job)reply.append(view(turn.job,turn,events.copy));
+    if(session){
+      if((turn.progress && !turn.job) || session.keepPreview || (turn.progress && session.controls))
+        reply.append(session.snapshot);
+      reply.append(session.panel);
+    }
+    if(turn.job && !(turn.progress && session?.controls))reply.append(view(turn.job,turn,events.copy));
     if(turn.progress) {
       const p=node('div','job-progress',turn.progress);
       if(session?.paused)p.textContent='已暂停后续请求 · 当前请求可完成';
-      else p.prepend(node('span','spinner'));
+      else {
+        p.prepend(node('span','spinner'));
+        if(session?.snapshot.parentNode===reply && session.duplicatesStatus())p.hidden=true;
+      }
       reply.append(p);
       if(session?.controls)reply.append(session.controls);
     }
@@ -220,7 +268,7 @@ window.CadUI = (() => {
         for(const line of turn.trace)details.append(node('p','',line));
         error.append(details);
       }
-      error.append(button('复制诊断信息',()=>events.copy(['AI 建模助手 0.9.1',turn.error,...(turn.trace||[])].join('\n')),'text-action'));
+      error.append(button('复制诊断信息',()=>events.copy(['AI 建模助手 0.9.2',turn.error,...(turn.trace||[])].join('\n')),'text-action'));
       reply.append(error);
       if(!turn.job && /HTTP|超时|服务|API|配置|Token/.test(turn.error))
         reply.append(button('检查模型配置',events.configure,'action job-action'));
@@ -239,15 +287,16 @@ window.CadUI = (() => {
     const state=startPanel(turn);
     turn.trace=[];
     const safe=s=>String(s||'未知错误').replace(/(?<![a-z0-9_])(?:sk-|Bearer\s+)[A-Za-z0-9_\-.]{6,}|https?:\/\/[^\s]*|data:image\/\S+/gi,'[已隐藏]').slice(0,640);
-    const progress=line=>{turn.progress=safe(line);turn.trace.push(turn.progress);
+    const progress=(line,result=false)=>{turn.progress=safe(line);turn.trace.push(turn.progress);
       if(turn.trace.length>96)turn.trace.shift();
       const count=/^请求 (\d+) ·/.exec(turn.progress);
       if(count)state.rounds=Number(count[1]);
-      state.refresh();paint();};
+      paint(()=>state.refresh(result));};
     const onProgress=({data})=>{
       if(!index || data.value?.id!==index || signal.aborted)return;
-      if(data.type==='cadProgress')progress(data.value.line);
+      if(data.type==='cadProgress')progress(data.value.line,data.value.result===true);
       if(data.type==='cadThinking')state.show(data.value);
+      if(data.type==='cadGeometry')paint(()=>state.geometry(data.value));
     };
     const abort=()=>{
       if(index)SettingsUI.request('cad.cancel',{cancelId:index}).catch(()=>{});
@@ -316,7 +365,7 @@ window.CadUI = (() => {
     } catch(e) {turn.error=safe(e.message);}
 
     finally {
-      state.controls=null;state.paused=false;running=false;turn.progress='';
+      state.completed();state.controls=null;state.paused=false;running=false;turn.progress='';
       bridge?.removeEventListener?.('message',onProgress);
       signal.removeEventListener('abort',abort);
     }

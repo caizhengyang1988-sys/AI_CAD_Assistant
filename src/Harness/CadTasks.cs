@@ -57,9 +57,9 @@ namespace CadAssistant
             ProtectedData.Unprotect(bytes, context, DataProtectionScope.CurrentUser));
         internal void Cancel(int number) { if (number == request) { cancelledByUser = true; current?.Cancel(); } }
         internal bool Pause(int number, bool pause) => number == request && session != null && session.Pause(pause);
-        private void Progress(string line)
+        private void Progress(string line, bool result = false)
         {
-            if (!disposed) reply("cadProgress", new { id = request, line });
+            if (!disposed) reply("cadProgress", new { id = request, line, result });
         }
         internal async Task<object> Handle(int id, string op, string ticket, string model, string contextId, string text, string mode)
         {
@@ -146,11 +146,13 @@ namespace CadAssistant
                                 job.steps.Add("修订上一项未通过的任务 " + prior.id + "，不覆盖原件");
                             }
                         int calls = 0;
-                        Action<string> trace = line =>
+                        Action<string, bool> record = (line, result) =>
                         {
                             if (job.steps.Count >= 160) job.steps.RemoveAt(1);
-                            job.steps.Add(line); Progress(line);
+                            job.steps.Add(line); Progress(line, result);
                         };
+                        Action<string> trace = line => record(line, true);
+                        Action<string> status = line => record(line, false);
                         Func<string, string, string, CancellationToken, Task<string>> invoke = async (rules, prompt, image, ct) =>
                         {
                             var owner = session;
@@ -162,7 +164,7 @@ namespace CadAssistant
                                 int ticketId = id;
                                 var detail = new System.Text.StringBuilder();
                                 var timer = System.Diagnostics.Stopwatch.StartNew();
-                                int sent = 0;
+                                int sent = 0, visible = 0;
                                 // Hold back a partial key across SSE boundaries. Only transient WebView
                                 // events can receive the provider's display field, never the task log.
                                 Action<bool> publish = final =>
@@ -174,10 +176,17 @@ namespace CadAssistant
                                     if (value.Contains(profile.key)) return;
                                     value = System.Text.RegularExpressions.Regex.Replace(value.Substring(0,len),
                                         @"(?i)(?<![a-z0-9_])(?:sk-|Bearer\s+)[\w.-]+|data:image/\S+|https?://\S+", "[已隐藏]");
-                                    reply("cadThinking",new { id=ticketId, round, label, text=value });
+                                    while (visible < value.Length)
+                                    {
+                                        int end = Math.Min(visible + 16000, value.Length);
+                                        if (char.IsHighSurrogate(value[end-1])) end--;
+                                        if (end == visible) break;
+                                        reply("cadThinking",new { id=ticketId, round, label, append=visible>0, text=value.Substring(visible,end-visible) });
+                                        visible=end;
+                                    }
                                     sent=len; timer.Restart();
                                 };
-                                trace("请求 " + round + " · " + label + " · 等待模型响应");
+                                status("请求 " + round + " · " + label + " · 等待模型响应");
                                 var apiTime = System.Diagnostics.Stopwatch.StartNew();
                                 using (var call = CancellationTokenSource.CreateLinkedTokenSource(ct))
                                 {
@@ -186,8 +195,8 @@ namespace CadAssistant
                                     {
                                         return await chat.AskPlan(profile, rules, prompt, call.Token, image, chunk =>
                                         {
-                                            if (detail.Length >= 32000) return;
-                                            detail.Append(chunk,0,Math.Min(chunk.Length,32000-detail.Length)); publish(false);
+                                            detail.Append(chunk);
+                                            publish(false);
                                         });
                                     }
                                     catch (Exception) when (ct.IsCancellationRequested) { throw new OperationCanceledException(ct); }
@@ -200,14 +209,20 @@ namespace CadAssistant
                                         apiTime.Stop();
                                         publish(true);
                                         if (!ct.IsCancellationRequested)
-                                            trace("模型请求 " + round + " 耗时 " + apiTime.ElapsedMilliseconds + " ms");
+                                            status("模型请求 " + round + " 耗时 " + apiTime.ElapsedMilliseconds + " ms");
                                     }
                                 }
                                 await owner.WaitForRetry("连接重试");
                             }
                         };
                         session = new DshSession(reply, trace,
-                            (rules, prompt, ct) => invoke(rules, prompt, null, ct), cancel.Token, new PreviewReview(PreviewReview.Mode(profile), invoke));
+                            (rules, prompt, ct) => invoke(rules, prompt, null, ct), cancel.Token, new PreviewReview(PreviewReview.Mode(profile), invoke), status: status);
+                        session.PreviewChanged = (p, label) =>
+                        {
+                            if (disposed || cancel.IsCancellationRequested || request != id) return;
+                            reply("cadGeometry", new { id, label, features = p.steps, bodies = p.BodyCount,
+                                parts = p.steps.Where(s=>s.op!="cut").Select(s=>s.part).Distinct().Count(), total = p.design.parts.Length });
+                        };
                         try { job.plan = await session.Plan(text, mode == "preview", profile.options.modelId, revisionNote, priorPreview); }
                         catch (Exception) when (cancel.IsCancellationRequested && cancelledByUser)
                         {

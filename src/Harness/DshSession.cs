@@ -26,7 +26,7 @@ namespace CadAssistant
         private readonly string id = Guid.NewGuid().ToString("N");
         private readonly TaskCompletionSource<PartPlan> result = new TaskCompletionSource<PartPlan>(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly Action<string, object> send;
-        private readonly Action<string> progress;
+        private readonly Action<string> progress, status;
         private readonly Func<string, string, CancellationToken, Task<string>> ask;
         private readonly CancellationToken cancel;
         private string original, candidate, receipt, designJson;
@@ -36,6 +36,12 @@ namespace CadAssistant
         private string nonce;
         private int inspections;
         private readonly PlanRecovery recovery;
+        internal Action<PartPlan,string> PreviewChanged { get; set; }
+        private void Show(PartPlan partial, string label)
+        {
+            if (partial != null && partial.BodyCount > 0 && !cancel.IsCancellationRequested)
+                PreviewChanged?.Invoke(partial,label);
+        }
         private TaskCompletionSource<bool> gate;
         private readonly Func<int,CancellationToken,Task> wait;
         internal PartPlan StoppedDraft()
@@ -75,11 +81,11 @@ namespace CadAssistant
         internal async Task WaitForRetry(string phase)
         {
             cancel.ThrowIfCancellationRequested();
-            progress(phase + " · 本地固定等待 " + (RetryMs / 1000) + " 秒，可暂停或停止 · 后续请求可能计费");
+            status(phase + " · 本地固定等待 " + (RetryMs / 1000) + " 秒，可暂停或停止 · 后续请求可能计费");
             var elapsed = System.Diagnostics.Stopwatch.StartNew();
             await wait(RetryMs, cancel);
             cancel.ThrowIfCancellationRequested();
-            progress("本地等待结束 · " + elapsed.ElapsedMilliseconds + " ms");
+            status("本地等待结束 · " + elapsed.ElapsedMilliseconds + " ms");
         }
         private string[] restore;
         internal string Phase { get; private set; } = "启动与 MCP 握手";
@@ -128,8 +134,17 @@ namespace CadAssistant
         private McpClient mcp;
         private int sequence, rounds, queries;
         private bool handling, preview, submitted;
-        internal DshSession(Action<string, object> send, Action<string> progress, Func<string, string, CancellationToken, Task<string>> ask, CancellationToken cancel, PreviewReview reviewer = null, Func<int,CancellationToken,Task> delay = null)
-        { recovery = new PlanRecovery(progress); wait = delay ?? Task.Delay; this.reviewer = reviewer ?? new PreviewReview("local", null); this.send = send; this.progress = progress; this.ask = ask ?? throw Fault(); this.cancel = cancel; }
+        internal DshSession(Action<string, object> send, Action<string> progress, Func<string, string, CancellationToken, Task<string>> ask, CancellationToken cancel, PreviewReview reviewer = null, Func<int,CancellationToken,Task> delay = null, Action<string> status = null)
+        {
+            recovery = new PlanRecovery(progress, Show);
+            wait = delay ?? Task.Delay;
+            this.reviewer = reviewer ?? new PreviewReview("local", null);
+            this.send = send;
+            this.progress = progress;
+            this.status = status ?? progress;
+            this.ask = ask ?? throw Fault();
+            this.cancel = cancel;
+        }
         internal async Task<PartPlan> Plan(string text, bool onlyPreview, string model, string feedback = null, PartPlan prior = null)
         {
             cancel.ThrowIfCancellationRequested();
@@ -137,7 +152,7 @@ namespace CadAssistant
             original = text + (feedback ?? "");
             restore = prior?.ReviewInputs();
             preview = prior != null || onlyPreview || PartPlan.PreviewOnly(text);
-            progress("正在启动 DeepSeek Harness " + Version + " 与 CAD MCP");
+            status("正在启动 DeepSeek Harness " + Version + " 与 CAD MCP");
             using (mcp = new McpClient(cancel))
             {
                 await mcp.Open();
@@ -210,7 +225,7 @@ namespace CadAssistant
                         bool first = designJson == null;
                         candidate = restore[first ? 0 : 1];
                         if (!first) restore = null;
-                        progress(first ? "载入原任务设计与参数" : "核对原任务实际特征与位置");
+                        status(first ? "载入原任务设计与参数" : "核对原任务实际特征与位置");
                         return new { candidate };
                     }
                     Phase = Heading + " · 请求 " + (rounds + 1);
@@ -223,7 +238,7 @@ namespace CadAssistant
                     rounds++;
                     if (string.IsNullOrWhiteSpace(r.instruction) || r.instruction.Length > 230000)
                         throw new InvalidOperationException("本次规划数据过长或为空，请减少重复描述和阵列数量。");
-                    progress("DSH · " + (designJson == null ? "分解需求与估算尺寸" : "规划实体和特征") + " · 规划第 " + rounds + " 轮");
+                    status("DSH · " + (designJson == null ? "分解需求与估算尺寸" : "规划实体和特征") + " · 规划第 " + rounds + " 轮");
                     try { candidate = await ask(r.instruction, original, cancel); }
                     catch (ChatError e) when (e.Incomplete)
                     {
@@ -267,7 +282,7 @@ namespace CadAssistant
                             designJson = await mcp.Call("design.review", new { design = raw });
                             var design = json.Deserialize<Design>(designJson);
                             preview |= design.intent == "preview";
-                            progress("MCP · design.review · " + design.title + " · " + design.parts.Length + " 个部件，" + design.parameters.Length + " 项参数");
+                            progress("MCP · design.review · " + design.title + " · " + design.parts.Length + " 个部件，" + design.parameters.Length + " 项参数 · " + string.Join("、", design.parts.Select(part => part.name)));
                             recovery.Start(design);
                             return new { stage = "design", design };
                         }
@@ -281,11 +296,12 @@ namespace CadAssistant
                         if (PlanValidator.Text(PlanValidator.Parse(verdict), "hash") != check) throw Fault();
 
                         progress("MCP · plan.validate · " + validated.steps.Length + " 步，预计 " + validated.BodyCount + " 个实体 · 编译摘要一致");
+                        Show(validated, "方案 " + (inspections + 1) + " · 待复核");
                         do
                         {
                             await Checkpoint();
                             Phase = "几何复核 · 第 " + (++inspections) + " 轮";
-                            validated.review = await reviewer.Check(original, validated, raw, inspections, () => Capture(validated), progress, cancel);
+                            validated.review = await reviewer.Check(original, validated, raw, inspections, () => Capture(validated), progress, cancel, status);
                             if (!validated.review.Retry) break;
                             if (best == null) best = validated;
                             progress("复核响应不完整 · 保留几何，重新检查");
@@ -310,7 +326,7 @@ namespace CadAssistant
                     return recovery.Feedback(reason);
                 case "skills" when designJson != null && plan == null && candidate == null:
                     if (r.skills == null || r.skills.Length > 20) throw Fault();
-                    progress("DSH · 已加载 " + string.Join("、", r.skills));
+                    status("DSH · 已加载 " + string.Join("、", r.skills));
                     return new { ok = true };
                 case "submit" when plan != null && !submitted && r.receipt == receipt:
                     submitted = true; progress(plan.review?.blocked == true ? "DSH · 仅保留待修订草案" : "DSH · 提交已核对的建模计划"); return new { accepted = true };

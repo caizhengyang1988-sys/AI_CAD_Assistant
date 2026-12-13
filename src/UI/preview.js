@@ -119,7 +119,7 @@ window.PlanView = (() => {
       frame=requestAnimationFrame(()=>{
         frame=0;
         if(!canvas.isConnected)return;
-        canvas.width=Math.min(1024,Math.max(380,canvas.clientWidth*2));canvas.height=canvas.clientHeight*2;
+        canvas.width=Math.min(1024,Math.max(1,canvas.clientWidth*2));canvas.height=canvas.clientHeight*2;
         try{mesh??=triangles(steps);draw(canvas,mesh,angle,tilt,focus);}
         catch{holder.textContent='预览暂不可用，请查看建模步骤。';}
       });
@@ -131,12 +131,17 @@ window.PlanView = (() => {
     };
     canvas.onlostpointercapture=()=>{start=null;};
     canvas.setAttribute('aria-label','概念预览，按住拖动旋转');
-    strip.append(node('span','',steps.some(s=>s.op==='cut')?'示意预览 · 未扣除切除体':'几何示意 · 拖动旋转'),
+    const hint=node('span'), describe=()=>{hint.textContent=steps.some(s=>s.op==='cut')?'示意预览 · 未扣除切除体':'几何示意 · 拖动旋转';};
+    describe();
+    strip.append(hint,
       button('复位',()=>{angle=.65;tilt=.34;focus=null;paint();},'text-action'));
     holder.append(canvas,strip);
     const observer=new ResizeObserver(()=>{if(!canvas.isConnected)observer.disconnect();else paint();});
     observer.observe(canvas);
-    return i=>{focus=focus===i?null:i;paint();};
+    const select=i=>{focus=focus===i?null:i;paint();};
+    select.update=next=>{steps=next;focus=null;mesh=null;describe();paint();};
+    select.dispose=()=>{observer.disconnect();cancelAnimationFrame(frame);mesh=null;};
+    return select;
   };
   // Render only plan triangles onto a fresh canvas. Never capture the page, a
   // display, user files, a previous conversation or loaded network imagery.

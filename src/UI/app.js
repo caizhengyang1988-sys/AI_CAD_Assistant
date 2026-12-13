@@ -215,15 +215,26 @@
     const session=active(), controller=new AbortController();
     turn.state='running';
     busy={turn,controller};
-    function paint() {
+    function paint(update) {
       if(active()!==session)return;
       const i=session.turns.indexOf(turn);
       if(i<0)return;
       const prev=log.children[i];
       if(!prev)return;
+      // Measure before inserting a live canvas. The new height alone must not
+      // be mistaken for the user having scrolled up to read older results.
       const follow=viewport.scrollHeight-viewport.scrollTop-viewport.clientHeight<90;
+      update?.();
+      const logBody=prev.querySelector('.cad-thinking[open] .thinking-scroll');
+      const offset=logBody?.scrollTop;
       prev.replaceWith(renderTurn(turn,i===session.turns.length-1,events));
-      if(follow)scrollEnd();
+      if(logBody)logBody.scrollTop=offset;
+      if(follow){
+        const finished=turn.job && !turn.error && turn.state==='answer';
+        const card=finished && log.children[i].querySelector('.cad-thinking:not([open])');
+        if(card)card.scrollIntoView({block:'start'});
+        else scrollEnd();
+      }
       setButton();
     }
     try {await CadUI.work(turn,op,p,controller.signal,paint);}

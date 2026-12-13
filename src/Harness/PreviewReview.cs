@@ -48,7 +48,7 @@ namespace CadAssistant
             "只输出JSON对象，正确时用{\"status\":\"pass\",\"summary\":\"已核对的具体部件\",\"issues\":[]}，" +
             "有错误时用{\"status\":\"revise\",\"summary\":\"结论\",\"issues\":[\"部件及F编号、问题、修正方向或毫米值\"]}。至多6条，禁止代码。";
         internal async Task<ReviewRecord> Check(string request, PartPlan p, string geometry, int round,
-            Func<Task<string>> capture, Action<string> progress, CancellationToken ct)
+            Func<Task<string>> capture, Action<string> progress, CancellationToken ct, Action<string> statusLine = null)
         {
             var check = SpatialAudit.Check(p);
             var problems = check.Issues.ToList();
@@ -68,7 +68,7 @@ namespace CadAssistant
                     string image = null;
                     if (mode == "image")
                     {
-                        progress("绘制几何四视图 · 不截取桌面");
+                        (statusLine ?? progress)("绘制几何四视图 · 不截取桌面");
                         image = await capture();
                     }
                     var instructions = Instructions + (image == null ? "按参数、实体清单和覆盖范围复核，不声称看过图像。" :
@@ -76,7 +76,7 @@ namespace CadAssistant
                     var input = "用户需求\n" + request + "\n设计\n" + new JavaScriptSerializer().Serialize(p.design) +
                         "\n展开实体及轴向覆盖范围\n" + check.Inventory + "\n本机检查意见\n" + string.Join("\n", check.Issues) +
                         "\n待审几何数据\n" + geometry;
-                    progress(image == null ? "模型正在比对需求、部件和坐标" : "模型正在复核四视图与部件关系");
+                    (statusLine ?? progress)(image == null ? "模型正在比对需求、部件和坐标" : "模型正在复核四视图与部件关系");
                     var answer = await ask(instructions, input, image, ct);
                     report.Retry = true;
                     var result = PlanRecovery.Decode(answer,progress);

@@ -19,7 +19,26 @@ namespace CadAssistant
         private string lastGeometry;
         private List<object> committed;
         private readonly Queue<string> recent = new Queue<string>();
-        internal PlanRecovery(Action<string> progress) { this.progress = progress; }
+        private readonly Action<PartPlan,string> show;
+        internal PlanRecovery(Action<string> progress, Action<PartPlan,string> show=null)
+        {
+            this.progress = progress; this.show = show;
+        }
+        // Preview the independently validated prefix only. It is never a dispatchable job.
+        private void ShowPrefix(int n)
+        {
+            if (n < 1 || show == null || working == null) return;
+            try
+            {
+                var m = PlanValidator.Parse(working);
+                var rows = PlanValidator.List(m, "steps", 1, 128);
+                n = Math.Min(n, rows.Length);
+                m["steps"] = rows.Take(n).ToArray();
+                var prefix = PlanValidator.ReadPlan(design,m,true,true);
+                show(prefix,"局部草案 · 前 " + n + " 步已校验");
+            }
+            catch (InvalidOperationException) { /* Retain the last verified view. */ }
+        }
         internal void Start(Design d)
         {
             design = d; working = null; Reset();
@@ -224,7 +243,11 @@ namespace CadAssistant
                 throw new InvalidOperationException(next.id + " 至少需要 " + next.minBodies + " 个正实体。");
             committed.AddRange(rows); part++; Reset();
             progress("分段校验通过 · " + next.name + " · " + part + "/" + design.parts.Length);
-            if (part < design.parts.Length) return false;
+            if (part < design.parts.Length)
+            {
+                show?.Invoke(validated, "分部件草案 · " + next.name + " 已加入");
+                return false;
+            }
             committed = null;
             working = json.Serialize(merged); m = merged;
             return true;
@@ -237,7 +260,12 @@ namespace CadAssistant
                 Remember(reason);
                 var match = Regex.Match(reason, @"^第 (\d+) 步");
                 if (match.Success && working != null && committed == null && design != null)
+                {
                     target = int.Parse(match.Groups[1].Value);
+                    ShowPrefix(target-1);
+                }
+                else if (design != null && committed == null && reason.StartsWith("缺少部件 ", StringComparison.Ordinal))
+                    ShowPrefix(128);
                 if (design != null && committed == null && (malformed >= 2 || failures >= 5))
                 {
                     progress("切换为分部件生成 · 每组通过后保留进度");

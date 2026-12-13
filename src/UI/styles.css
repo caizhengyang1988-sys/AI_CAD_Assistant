@@ -474,6 +474,14 @@ dialog.config[open] { display:flex; flex-direction:column }
 .draft .cad-badge {color:#854314;background:#fff1d6}
 .chat-error .text-action {margin:6px 0;padding-left:0}
 .chat-error summary {cursor:pointer;margin-top:4px}
+.cad-current {margin:9px 0 6px;padding:11px 13px;border:1px solid #d9e5f7;background:#fff;border-radius:12px;line-height:1.55}
+.current-heading {display:flex;justify-content:space-between;align-items:center;gap:6px;color:#254162;font-size:13px}
+.current-heading small,.live-stage {font-size:12px;color:#5e7491}
+.current-result {font-size:14px;color:#213e61;margin-top:5px;overflow-wrap:anywhere;white-space:pre-wrap;max-height:14vh;overflow:auto;user-select:text}
+.current-result.issue {color:#994912}
+.live-stage:not([hidden]) {display:block;margin:8px 0 5px}
+.live-scene {margin-bottom:0}
+.live-scene canvas {height:clamp(128px,22vh,215px)}
 .cad-thinking {border:1px solid var(--line);border-radius:10px;margin:6px 0 10px;background:#f8faff;color:#476281;font-size:13px}
 .cad-thinking summary {display:flex;justify-content:space-between;align-items:center;cursor:pointer;min-height:36px;padding:0 12px;font-weight:500}
 .cad-thinking summary svg {height:14px;width:14px}
@@ -489,3 +497,31 @@ dialog.config[open] { display:flex; flex-direction:column }
 .cad-controls button {font-size:13px;color:#2559bc;border:1px solid #d5e1f3;padding:4px 10px;border-radius:7px}
 .cad-controls button:hover {background:#eff5ff}
 .cad-controls button:last-child {color:#a33244}
+/* Keep the current result, preview and controls together on short displays. */
+@media(max-height:755px) {
+  .cad-current {padding:7px 9px;line-height:1.4;margin:4px 0}
+  .current-result {font-size:13px;margin-top:3px;max-height:8vh}
+  .live-stage:not([hidden]) {margin:3px 0}
+  .live-scene canvas {height:clamp(95px,calc(52vh - 205px),169px)}
+  .cad-current + .cad-thinking {margin:4px 0}
+  .cad-current + .cad-thinking summary {min-height:30px;font-size:13px}
+  .cad-current ~ .job-progress {padding:3px 0}
+  .cad-current ~ .cad-controls {padding:1px 0}
+  #messages:has(.running .cad-current) {padding-bottom:5px}
+}
+@media(max-height:600px) {
+  .cad-current:has(.live-scene:not([hidden])) {
+    display:grid;grid-template-columns:minmax(0,1fr) 42%;grid-template-rows:auto 1fr auto;column-gap:7px;padding:5px 7px
+  }
+  .cad-current .current-heading {font-size:12px;gap:2px}
+  .cad-current .current-heading small {font-size:11px}
+  .live-stage:not([hidden]) {font-size:11px;line-height:1.3;margin-bottom:0}
+  .live-scene {grid-area:1/2/4/3;align-self:center}
+  .live-scene canvas {height:clamp(68px,calc(100vh - 395px),142px)}
+  .live-scene .preview-strip {padding:0 5px 1px;justify-content:flex-end}
+  .live-scene .preview-strip span {display:none}
+  .live-scene .preview-strip button {font-size:11px;padding:1px 0}
+  .cad-current ~ .job-progress {font-size:12px;line-height:1.35}
+  #app:has(.running .cad-current) #composer {padding-block:6px}
+  #app:has(.running .cad-current) textarea {min-height:26px;max-height:46px}
+}
