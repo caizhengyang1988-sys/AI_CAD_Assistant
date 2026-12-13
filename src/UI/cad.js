@@ -166,11 +166,50 @@ window.CadUI = (() => {
     card.append(actions);
     return card;
   }
+  // Ephemeral provider display and controls never enter ChatStore, export or diagnostics.
+  const live=new WeakMap();
+  function startPanel(turn) {
+    const panel=node('details','cad-thinking'), title=node('summary');
+    const caption=node('span','','思考与执行详情'), body=node('div','thinking-scroll');
+    title.append(caption,icon('next'));
+    const log=node('div','thinking-log');
+    const hint=node('small','','模型返回的思考文本仅在本次窗口中显示。');
+    body.append(hint,log);
+    panel.append(title,body);
+    const state={panel,paused:false,rounds:0,controls:null};
+    let latest,current;
+    state.refresh=()=>{
+      const follow=body.scrollHeight-body.scrollTop-body.clientHeight<48;
+      log.replaceChildren(...turn.trace.slice(-40).map(t=>node('p',/未通过|截断|超时/.test(t)?'issue':'',t)));
+      caption.textContent='思考与执行详情'+(state.rounds?' · '+state.rounds+' 次请求':'');
+      if(follow)body.scrollTop=body.scrollHeight;
+    };
+    state.show=msg=>{
+      const follow=body.scrollHeight-body.scrollTop-body.clientHeight<48;
+      if(latest!==msg.round){
+        latest=msg.round;
+        const entry=node('section'), heading=node('b','','请求 '+msg.round+' · '+msg.label);
+        current=node('p');
+        entry.append(heading,current);body.insertBefore(entry,log);
+        if(body.children.length>14)body.children[1].remove();
+        hint.textContent='模型返回的思考文本 · 仅本次窗口可见，保留最近 12 次';
+      }
+      current.textContent=msg.text;
+      if(follow)body.scrollTop=body.scrollHeight;
+    };
+    live.set(turn,state);
+    return state;
+  }
   function render(turn,reply) {
+    const session=live.get(turn);
+    if(session)reply.append(session.panel);
     if(turn.job)reply.append(view(turn.job,turn,events.copy));
     if(turn.progress) {
       const p=node('div','job-progress',turn.progress);
-      p.prepend(node('span','spinner'));reply.append(p);
+      if(session?.paused)p.textContent='已暂停后续请求 · 当前请求可完成';
+      else p.prepend(node('span','spinner'));
+      reply.append(p);
+      if(session?.controls)reply.append(session.controls);
     }
     if(turn.error) {
       const error=node('div','chat-error');
@@ -181,7 +220,7 @@ window.CadUI = (() => {
         for(const line of turn.trace)details.append(node('p','',line));
         error.append(details);
       }
-      error.append(button('复制诊断信息',()=>events.copy(['AI 建模助手 0.8.0',turn.error,...(turn.trace||[])].join('\n')),'text-action'));
+      error.append(button('复制诊断信息',()=>events.copy(['AI 建模助手 0.9.0',turn.error,...(turn.trace||[])].join('\n')),'text-action'));
       reply.append(error);
       if(!turn.job && /HTTP|超时|服务|API|配置|Token/.test(turn.error))
         reply.append(button('检查模型配置',events.configure,'action job-action'));
@@ -197,12 +236,18 @@ window.CadUI = (() => {
   async function work(turn,op,p,signal,paint) {
     running=true;
     let index;
+    const state=startPanel(turn);
     turn.trace=[];
-    const safe=s=>String(s||'未知错误').replace(/(?:sk-|Bearer\s+)[A-Za-z0-9_\-.]{6,}|https?:\/\/[^\s]*|data:image\/\S+/gi,'[已隐藏]').slice(0,640);
+    const safe=s=>String(s||'未知错误').replace(/(?<![a-z0-9_])(?:sk-|Bearer\s+)[A-Za-z0-9_\-.]{6,}|https?:\/\/[^\s]*|data:image\/\S+/gi,'[已隐藏]').slice(0,640);
     const progress=line=>{turn.progress=safe(line);turn.trace.push(turn.progress);
-      if(turn.trace.length>12)turn.trace.shift();paint();};
+      if(turn.trace.length>96)turn.trace.shift();
+      const count=/^请求 (\d+) ·/.exec(turn.progress);
+      if(count)state.rounds=Number(count[1]);
+      state.refresh();paint();};
     const onProgress=({data})=>{
-      if(data.type==='cadProgress' && data.value.id===index)progress(data.value.line);
+      if(!index || data.value?.id!==index || signal.aborted)return;
+      if(data.type==='cadProgress')progress(data.value.line);
+      if(data.type==='cadThinking')state.show(data.value);
     };
     const abort=()=>{
       if(index)SettingsUI.request('cad.cancel',{cancelId:index}).catch(()=>{});
@@ -212,7 +257,27 @@ window.CadUI = (() => {
     const bridge=window.chrome?.webview;
     bridge?.addEventListener('message',onProgress);
     signal.addEventListener('abort',abort,{once:true});
-    const request=(name,args)=>SettingsUI.request('cad.'+name,args,id=>{index=id;});
+    const request=(name,args)=>{
+      if(!['plan','repair','recheck'].includes(name))state.controls=null;
+      else {
+        const controls=node('div','cad-controls');
+        const pause=button('暂停',async()=>{
+          const cancelId=index;
+          pause.disabled=true;
+          try {
+            const ok=await SettingsUI.request(state.paused?'cad.resume':'cad.pause',{cancelId});
+            if(ok && index===cancelId && !signal.aborted){
+              state.paused=!state.paused;
+              pause.textContent=state.paused?'继续':'暂停';paint();
+            }
+          } catch(e){events.toast(e.message);}
+          finally{pause.disabled=false;}
+        });
+        controls.append(node('small','','自动纠错可能增加 API 费用'),pause,button('停止',()=>{if(index)$('send').click();}));
+        state.controls=controls;
+      }
+      return SettingsUI.request('cad.'+name,args,id=>{index=id;paint();});
+    };
     try {
       turn.error='';
       if(op==='recheck'){
@@ -251,7 +316,7 @@ window.CadUI = (() => {
     } catch(e) {turn.error=safe(e.message);}
 
     finally {
-      running=false;turn.progress='';
+      state.controls=null;state.paused=false;running=false;turn.progress='';
       bridge?.removeEventListener?.('message',onProgress);
       signal.removeEventListener('abort',abort);
     }

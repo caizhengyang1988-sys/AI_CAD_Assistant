@@ -50,6 +50,8 @@ namespace CadAssistant
                 if (id == "abs") return Math.Abs(arg);
                 return (decimal)(id == "sqrt" ? Math.Sqrt(a) : id == "sin" ? Math.Sin(a * Math.PI / 180) : Math.Cos(a * Math.PI / 180));
             }
+            if (id.Length > 0 && char.IsLetter(id[0]))
+                throw new InvalidOperationException("未定义参数 " + id + "（公式 " + text + "），请核对大小写、补充定义或改用已声明的参数。");
             throw Bad();
         }
         private InvalidOperationException Bad() => new InvalidOperationException("无效公式或未知参数 " + text.Substring(0, Math.Min(120, text.Length)));

@@ -31,7 +31,7 @@ namespace CadAssistant
         internal static object[] List(Map m, string k, int min = 0, int max = 64)
         {
             var arr = Get(m, k) as object[];
-            Need((arr != null || !m.ContainsKey(k)) && (arr?.Length ?? 0) >= min && (arr?.Length ?? 0) <= max, k + " 数组长度须为 " + min + " 至 " + max);
+            Need((arr != null || !m.ContainsKey(k)) && (arr?.Length ?? 0) >= min && (arr?.Length ?? 0) <= max, k + (min == max ? " 必须恰有 " + min + " 项" : " 数组长度须为 " + min + " 至 " + max) + "，实际 " + (arr == null ? "缺失或格式不对" : arr.Length.ToString()));
             return arr ?? Array.Empty<object>();
         }
         private static string[] Words(Map m, string k) => List(m, k).Select(x => x as string ?? "").Distinct().ToArray();
@@ -46,6 +46,20 @@ namespace CadAssistant
             var extra = m.Keys.Except(names.Split(' ')).FirstOrDefault();
             Need(extra == null, "不支持字段 " + extra + "，请使用规定的参数。");
         }
+        // Stable dependency order. Never invent missing inputs or change their values.
+        private static IEnumerable<Map> OrderedParameters(List<Map> todo)
+        {
+            var ids = new HashSet<string>(todo.Select(Id));
+            Need(ids.Count == todo.Count, "重复尺寸 id，请为每个参数保留一个定义。");
+            while (todo.Count > 0)
+            {
+                var next = todo.FirstOrDefault(x => !Regex.Matches(Text(x, "formula"), @"[A-Za-z][A-Za-z0-9_]*")
+                    .Cast<Match>().Any(token => ids.Contains(token.Value)));
+                if (next == null) throw new InvalidOperationException("尺寸公式循环依赖 " + string.Join(", ", todo.Select(Id)));
+                todo.Remove(next); ids.Remove(Id(next));
+                yield return next;
+            }
+        }
         internal static Design ReadDesign(Map m)
         {
             Fields(m, "title summary assumptions intent skills parameters parts layout");
@@ -56,7 +70,7 @@ namespace CadAssistant
             Need(d.intent == "build" || d.intent == "preview", "intent 必须是 build 或 preview。");
             Need(d.skills.Length <= 6 && d.assumptions.Length <= 600, "技能或假设过多。");
             var vars = new Dictionary<string, decimal>();
-            d.parameters = List(m, "parameters", 1, 48).Select(Object).Select(x =>
+            d.parameters = OrderedParameters(List(m, "parameters", 1, 48).Select(Object).ToList()).Select(x =>
             {
                 Fields(x, "id label source formula value");
                 var a = new Dimension { id = Id(x), label = Field(x, "label"), source = Field(x, "source"), formula = Text(x, "formula") };
@@ -81,7 +95,7 @@ namespace CadAssistant
             return d;
         }
 
-        internal static PartPlan ReadPlan(Design d, Map m, bool preview)
+        internal static PartPlan ReadPlan(Design d, Map m, bool preview, bool partial = false)
         {
             Fields(m, "steps addParts");
             // Allow an independent reviewer to recover even a part omitted in stage one.
@@ -114,12 +128,12 @@ namespace CadAssistant
                     for (int i = 0; i < copies; i++)
                     {
                         vars["i"] = i;
-                        var f = ReadStep(s, vars);
+                        var f = ReadStep(s, vars, i, (int)copies);
                         Need(f.op != "cut" || complete.Contains(part.id), "切除前须先创建该部件。");
                         if (f.op != "cut") complete.Add(part.id);
                         complexity += 1 + f.points.Length + f.holes.Length + f.sections.Length * 5;
                         Need(complexity <= 1500, "几何数据量过大，请简化。");
-                        Need(group.Add(new JavaScriptSerializer().Serialize(f)), "阵列重复，请通过变量 i 改变坐标。");
+                        Need(group.Add(new JavaScriptSerializer().Serialize(f)), "阵列第 " + (i + 1) + " 个实例重复，请让 at 使用 i，例如 [0,0,\"(2*i-1)*D\"]，或提供 count 组三维坐标。");
                         if (f.op != "cut") Need(solids.Add(new JavaScriptSerializer().Serialize(new { f.op, f.axis, f.at, f.size, f.points, f.sections, f.holes, f.radius })),
                             "重复创建相同实体，请检查位置、数量及阵列间距。");
                         expanded.Add(f);
@@ -128,10 +142,10 @@ namespace CadAssistant
                 }
                 catch (InvalidOperationException e) { throw new InvalidOperationException("第 " + index + " 步 · " + e.Message); }
             }
-            Need(d.parts.All(x => complete.Contains(x.id)), "缺少部件 " + string.Join(",", d.parts.Where(x => !complete.Contains(x.id)).Select(x => x.id)));
+            Need(partial || d.parts.All(x => complete.Contains(x.id)), "缺少部件 " + string.Join(",", d.parts.Where(x => !complete.Contains(x.id)).Select(x => x.id)));
             return new PartPlan { design = d, steps = expanded.ToArray(), shape = "concept", preview = preview || d.intent == "preview" };
         }
-        private static SolidStep ReadStep(Map m, Dictionary<string, decimal> vars)
+        private static SolidStep ReadStep(Map m, Dictionary<string, decimal> vars, int i, int copies)
         {
             var f = new SolidStep { part = Field(m, "part"), op = Field(m, "op"), axis = Text(m, "axis").ToUpperInvariant(), color = Text(m, "color") };
             if (f.axis == "") f.axis = "Z";
@@ -142,7 +156,15 @@ namespace CadAssistant
             {
                 Need(a is object[] && ((object[])a).Length <= 5, k + " 需要二维数字数组。"); return ((object[])a).Select(eval).ToArray();
             }).ToArray();
-            f.at = List(m, "at", 3, 3).Select(eval).ToArray();
+            object[] position = Get(m, "at") as object[];
+            if (position != null && position.Length > 0 && position[0] is object[])
+            {
+                Need(position.Length == copies, "at 提供的坐标组数与 count 不符。");
+                position = position[i] as object[];
+            }
+            Need(position != null && position.Length == 3, "at 要求 [X,Y,Z] 三个世界坐标，实际 " +
+                (position == null ? "缺失或不是数组" : position.Length + " 项") + "，请根据相邻部件补足坐标。");
+            f.at = position.Select(eval).ToArray();
             f.size = List(m, "size", 0, 3).Select(eval).ToArray();
             f.points = matrix("points"); f.holes = matrix("holes"); f.sections = matrix("sections");
             f.radius = m.ContainsKey("radius") ? eval(Get(m, "radius")) : 0;
@@ -153,8 +175,13 @@ namespace CadAssistant
             switch (f.op)
             {
                 case "box":
-                    Fields(m, allowed + "size holes radius");
-                    Need(a.Length == 3 && f.radius >= 0 && 2 * f.radius < Math.Min(a[f.U], a[f.V]), "矩形需要 XYZ 三维尺寸，圆角半径小于半宽。"); break;
+                    Fields(m, allowed + "size holes radius angle");
+                    Need(a.Length == 3, "box.size 要求 [X长,Y高,Z深]，实际 " + a.Length + " 项，请补全三向尺寸。");
+                    decimal limit = Math.Min(a[f.U], a[f.V]) / 2;
+                    Need(f.radius >= 0 && f.radius < limit, "box.radius 实际 " + PartPlan.Fmt(f.radius) +
+                        " mm，" + f.axis + " 轴草图的半短边为 " + PartPlan.Fmt(limit) + " mm。半径须非负且严格小于此值，可省略非必要圆角。");
+                    if (m.ContainsKey("angle")) RotateBox(f, eval(Get(m, "angle")));
+                    break;
                 case "cylinder":
                 case "tube":
                     Fields(m, allowed + "size");
@@ -199,6 +226,22 @@ namespace CadAssistant
             }
             return f;
         }
+        // Lower a rotated rectangular sketch into the existing profile primitive.
+        private static void RotateBox(SolidStep f, decimal angle)
+        {
+            if (angle % 360 == 0) return;
+            Need(f.radius == 0, "旋转矩形不支持同时设置圆角，请用 profile 近似或省略非必要圆角。");
+            double theta = (double)(angle % 360) * Math.PI / 180;
+            decimal c = (decimal)Math.Cos(theta), s = (decimal)Math.Sin(theta);
+            Func<decimal, decimal, decimal[]> turn = (x,y) => new[] { Math.Round(x*c - y*s, 6), Math.Round(x*s + y*c, 6) };
+            decimal u = f.size[f.U]/2, v = f.size[f.V]/2;
+            f.points = new[] { turn(-u,-v), turn(u,-v), turn(u,v), turn(-u,v) };
+            Polygon(f.points);
+            f.holes = f.holes.Select(h => h.Length != 3 ? h : turn(h[0],h[1]).Concat(new[] { h[2] }).ToArray()).ToArray();
+            f.size = new[] { f.size[f.N] };
+            f.op = "profile";
+        }
+
         // Even-odd containment plus distance to each edge works for concave profiles.
         private static void CheckHole(decimal[][] ring, decimal[] p)
         {

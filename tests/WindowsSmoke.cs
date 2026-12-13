@@ -204,14 +204,18 @@ internal sealed class ChatFixture : IDisposable
         await web.ExecuteScriptAsync("byId('api-save').click()");
         await Until(saved, "Model save failed.");
         var serializer = new System.Web.Script.Serialization.JavaScriptSerializer();
-        Func<object,string> reply = obj => serializer.Serialize(new {choices=new[]{new {message=new{content=serializer.Serialize(obj)}}}});
+        Func<object,string> reply = obj => serializer.Serialize(new {choices=new[]{new {message=new{reasoning_content="display-only-fixture",content=serializer.Serialize(obj)}}}});
         await Round("byId('cad-example').click();byId('send').click()","true",
             reply(new {title="Chair",summary="Seat",intent="build",skills=new[]{"furniture-design"},
                 parameters=new[]{new{id="W",label="width",value=440,source="estimate"}},parts=new[]{new{id="seat",name="Seat"}}}),
             json,ok,chat,bearer,"SOLIDWORKS");
         await Round("void 0","true",
-            reply(new {steps=new[]{new {part="seat",op="box",at=new[]{0,440,0},size=new[]{440,40,440}}}}),
+            reply(new {steps=new[]{new {part="seat",op="box",at=new[]{0,440},size=new[]{440,40,440}}}}),
             json,ok,chat,bearer,"Chair","profile");
+        await Round("void 0","true",
+            reply(new {replaceStep=1,steps=new[]{new {part="seat",op="box",at=new[]{0,440,0},size=new[]{440,40,440}}}}),
+            json,ok,chat,bearer,"replaceStep","[X,Y,Z]");
+        Console.WriteLine("PASS native feature correction for missing coordinate");
         await Round("void 0","true", reply(new {status="revise",summary="Back missing",issues=new[]{"Add back panel"}}),
             json,ok,chat,bearer,"image_url","data:image/png;base64,iVBOR","F1");
         await Round("void 0","true",reply(new {steps=new[]{
@@ -221,6 +225,8 @@ internal sealed class ChatFixture : IDisposable
         await Round("void 0","document.querySelector('.job-code pre')?.textContent.includes('Build2(') && !byId('new').disabled",
             reply(new {status="pass",summary="Back added",issues=new string[0]}),json,ok,chat,bearer,"image_url","data:image/png;base64,iVBOR","F2");
         await Until("document.querySelector('.review-detail')?.textContent.includes('Back added') && !JSON.stringify(localStorage).includes('data:image/png;base64,iVBOR')","Review or privacy check failed");
+        await Until("document.querySelector('.cad-thinking:not([open])')?.textContent.includes('display-only-fixture') && !JSON.stringify(localStorage).includes('display-only-fixture')","Provider disclosure or isolation failed");
+        Console.WriteLine("PASS transient model detail and collapsed display");
         Console.WriteLine("PASS preview image, vision correction, second review, new script and image isolation");
         await web.ExecuteScriptAsync("byId('task-history').click()");
         await Until("byId('job-list').querySelectorAll('button').length===1","Encrypted CAD ledger did not reload.");

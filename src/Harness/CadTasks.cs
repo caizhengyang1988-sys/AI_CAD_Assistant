@@ -56,6 +56,7 @@ namespace CadAssistant
             ProtectedData.Protect(bytes, context, DataProtectionScope.CurrentUser) :
             ProtectedData.Unprotect(bytes, context, DataProtectionScope.CurrentUser));
         internal void Cancel(int number) { if (number == request) { cancelledByUser = true; current?.Cancel(); } }
+        internal bool Pause(int number, bool pause) => number == request && session != null && session.Pause(pause);
         private void Progress(string line)
         {
             if (!disposed) reply("cadProgress", new { id = request, line });
@@ -144,19 +145,75 @@ namespace CadAssistant
                                         " at(" + string.Join(",", s.at.Select(PartPlan.Fmt)) + ") size(" + string.Join(",", s.size.Select(PartPlan.Fmt)) + ")"));
                                 job.steps.Add("修订上一项未通过的任务 " + prior.id + "，不覆盖原件");
                             }
-                        cancel.CancelAfter(TimeSpan.FromSeconds(Math.Min(profile.options.timeout * 6, 900)));
+                        int calls = 0;
+                        Action<string> trace = line =>
+                        {
+                            if (job.steps.Count >= 160) job.steps.RemoveAt(1);
+                            job.steps.Add(line); Progress(line);
+                        };
                         Func<string, string, string, CancellationToken, Task<string>> invoke = async (rules, prompt, image, ct) =>
                         {
-                            using (var call = CancellationTokenSource.CreateLinkedTokenSource(ct))
+                            int failures = 0;
+                            var owner = session;
+                            while (true)
                             {
-                                call.CancelAfter(TimeSpan.FromSeconds(profile.options.timeout));
-                                try { return await chat.AskPlan(profile, rules, prompt, call.Token, image); }
-                                catch (Exception) when (call.IsCancellationRequested) { throw new ChatError("单次模型请求超时，请在高级选项中延长超时或减少细节。"); }
+                                await owner.Checkpoint();
+                                int round = ++calls;
+                                string label = owner.Phase;
+                                int ticketId = id;
+                                var detail = new System.Text.StringBuilder();
+                                var timer = System.Diagnostics.Stopwatch.StartNew();
+                                int sent = 0;
+                                // Hold back a partial key across SSE boundaries. Only transient WebView
+                                // events can receive the provider's display field, never the task log.
+                                Action<bool> publish = final =>
+                                {
+                                    if (ct.IsCancellationRequested || disposed || request != ticketId || session != owner) return;
+                                    int len = final ? detail.Length : detail.Length - Math.Max(64,profile.key.Length);
+                                    if (len <= sent || (!final && timer.ElapsedMilliseconds < 240)) return;
+                                    string value = detail.ToString();
+                                    if (value.Contains(profile.key)) return;
+                                    value = System.Text.RegularExpressions.Regex.Replace(value.Substring(0,len),
+                                        @"(?i)(?<![a-z0-9_])(?:sk-|Bearer\s+)[\w.-]+|data:image/\S+|https?://\S+", "[已隐藏]");
+                                    reply("cadThinking",new { id=ticketId, round, label, text=value });
+                                    sent=len; timer.Restart();
+                                };
+                                trace("请求 " + round + " · " + label);
+                                using (var call = CancellationTokenSource.CreateLinkedTokenSource(ct))
+                                {
+                                    call.CancelAfter(TimeSpan.FromSeconds(profile.options.timeout));
+                                    try
+                                    {
+                                        return await chat.AskPlan(profile, rules, prompt, call.Token, image, chunk =>
+                                        {
+                                            if (detail.Length >= 32000) return;
+                                            detail.Append(chunk,0,Math.Min(chunk.Length,32000-detail.Length)); publish(false);
+                                        });
+                                    }
+                                    catch (Exception) when (ct.IsCancellationRequested) { throw new OperationCanceledException(ct); }
+                                    catch (Exception) when (call.IsCancellationRequested) { trace("本次请求超时，保留已确认的数据"); }
+                                    catch (ChatError ex) when (ex.Transient) { trace(ex.Message); }
+                                    catch (Exception ex) when (ex is IOException || ex is System.Net.Http.HttpRequestException)
+                                    { trace("模型连接中断，检查网络后将自动重试"); }
+                                    finally { publish(true); }
+                                }
+                                var seconds = Math.Min(120, 5 << Math.Min(5, failures++));
+                                trace("暂时无法连接 · " + seconds + " 秒后重试当前请求，可暂停或停止");
+                                await Task.Delay(seconds * 1000,ct);
                             }
                         };
-                        session = new DshSession(reply, line => { job.steps.Add(line); Progress(line); },
+                        session = new DshSession(reply, trace,
                             (rules, prompt, ct) => invoke(rules, prompt, null, ct), cancel.Token, new PreviewReview(PreviewReview.Mode(profile), invoke));
                         try { job.plan = await session.Plan(text, mode == "preview", profile.options.modelId, revisionNote, priorPreview); }
+                        catch (Exception) when (cancel.IsCancellationRequested && cancelledByUser)
+                        {
+                            job.plan = session.StoppedDraft();
+                            if (job.plan == null) throw;
+                            job.steps.Add("用户停止 · 保存已校验的待修订几何，不派发");
+                            job.hash = PartScript.Hash(PartScript.Emit(job.plan, job.id));
+                            ledger.Save(job,"draft","用户已停止 · 仅保留草案，不执行");
+                            return job.View();
+                        }
                         catch (Exception ex) when (!cancel.IsCancellationRequested)
                         {
                             string detail = ex is InvalidOperationException || ex is ChatError ? ex.Message :
@@ -204,7 +261,7 @@ namespace CadAssistant
                         return await Run(ledger, job, cancel.Token);
                     }
                 }
-                catch (Exception) when (cancel.IsCancellationRequested) { throw new InvalidOperationException(cancelledByUser ? "任务已停止。已派发的脚本请查看任务记录。" : "【" + phase + "】规划总时间已达上限。请减少特征数量或提高模型的超时设置。"); }
+                catch (Exception) when (cancel.IsCancellationRequested) { throw new InvalidOperationException(cancelledByUser ? "任务已停止。已派发的脚本请查看任务记录。" : "【" + phase + "】任务已中断。"); }
                 catch (ChatError e) { throw new InvalidOperationException(e.Message); }
                 catch (System.Net.Http.HttpRequestException) { throw new InvalidOperationException("无法连接模型服务，请检查网络和模型配置。"); }
                 finally { current = null; }

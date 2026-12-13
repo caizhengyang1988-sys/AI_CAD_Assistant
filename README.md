@@ -1,6 +1,6 @@
 # AI 建模助手 · AI_CAD_Assistant
 
-**Windows x64 · v0.8.0 · 多视图复核与建模修订**
+**Windows x64 · v0.9.0 · 自动纠错与分部件规划**
 
 [下载 Windows 运行包](https://github.com/caizhengyang1988-sys/AI_CAD_Assistant/raw/refs/heads/main/dist/AI_CAD_Assistant-win-x64.zip) · [使用与验收指南](docs/Harness-Guide.md) · [SOLIDWORKS 连接说明](docs/SOLIDWORKS-Guide.pdf) · [校验值](dist/SHA256SUMS) · [源码](src/) · [自动化测试](tests/)
 
@@ -13,11 +13,19 @@
 
 上图由自动化测试数据生成。产品名称不决定脚本，示例只提供提示词。九份模拟模型响应放在 tests/Plans，仅用于开发测试，不随程序分发。实际造型和规划质量取决于大模型与几何操作的适用范围。
 
-## 0.8.0 如何发现缺件和错位
+## 0.9.0 规划出错后会怎样
+
+- 建模时点 **思考与执行详情** 查看当前阶段、请求次数、校验和修订。若要看模型提供的思考文本，在模型扳手的 **高级选项 → DeepSeek 思考模式** 选择开启并保存。原有设置沿用，预设默认关闭思考。模型未返回此字段时只展示可核对的步骤。
+- 官方 DeepSeek Chat Completions 建模请求使用 [JSON Output](https://api-docs.deepseek.com/zh-cn/guides/json_mode/)。程序会规范尾逗号和部分公式引号，按依赖排序参数，支持无圆角矩形的平面旋转、阵列逐项坐标和复用相同部件。不会补猜缺少的坐标、忽略相互冲突的部件或绕过校验。
+- 出错时可只替换出错步骤。连续不完整的输出会触发分部件规划，逐组检查并保留进度。合并结果须重新通过 MCP、编译摘要、空间检查和已选的复核流程。
+- **可恢复的规划错误持续自动修订，期间会产生 API 费用。** 遇到反复失败、超时、限流或暂时性网络问题会逐步延长等待。点 **暂停** 可阻止后续模型请求，当前请求仍可完成。点 **继续** 恢复。点 **停止** 或按 Esc 取消，已有可保留的未通过几何时保存为草案。鉴权失败、余额不足、配置或本地运行时异常需要先处理。SOLIDWORKS 不会因此重复派发。
+- 思考文本取自接口返回的显示字段，仅驻留当前窗口内存，按任务保留最近 12 次提供文本的请求，每次至多 32,000 字符。不进入对话持久化、任务数据库、复制诊断或后续规划请求。详见 [DeepSeek 思考模式](https://api-docs.deepseek.com/zh-cn/guides/thinking_mode/)。
+
+## 如何发现缺件和错位
 
 升级后，在 **任务记录** 里打开 0.7 版未执行的方案，选择原模型，点 **复核此方案**。程序会读取原有几何和需求，创建一条新的预览记录，保留旧版结果。复核不会调用 SOLIDWORKS。
 
-每次生成方案后，助手先检查部件数量、空间连通性及可确定的分离间距。它使用与预览相同的几何单独绘制四个方向，按配置请模型核对关键部件是否齐全、位置是否合理。问题会反馈给规划器，最多自动修订两次，每次都重新检查。仍有问题或复核中断时以 **待修订** 草案显示，不提供可执行宏。点 **带入问题重新规划** 可将检查结果加入下一次需求。建模前复核独立于执行后的实机回读。
+每次生成方案后，助手先检查部件数量、空间连通性及可确定的分离间距。它使用与预览相同的几何单独绘制四个方向，按配置请模型核对关键部件是否齐全、位置是否合理。问题会反馈给规划器，每次修订都重新检查。停止时有可保留的方案或复核遇到不可自动处理的错误时以 **待修订** 草案显示，不提供可执行宏。点 **带入问题重新规划** 可将检查结果加入下一次需求。建模前复核独立于执行后的实机回读。
 
 模型扳手菜单中的 **建模前几何复核** 默认自动匹配。官方 DeepSeek Flash 的 Chat Completions 或 Responses 接口使用图片，其余配置自动使用文本。也可明确选用多视图、仅参数或本机检查。图像仅含程序重新绘制的几何和视角标签，不截屏桌面、其他应用、聊天记录或密钥。模型复核及返工可能增加费用。参见 [DeepSeek 图像理解](https://api-docs.deepseek.com/guides/vision/) 和 [模型能力表](https://api-docs.deepseek.com/zh-cn/quick_start/pricing/)。
 
@@ -51,7 +59,7 @@
 
 ### 运行时与工具
 
-- 15 项内置技能由 DSH 注册和按阶段加载。两阶段通常各调用模型一次，开启模型复核后另有一次审查。格式校验和几何复核分别限制修订次数。模型可查询本地知识和计算表达式。密钥保留在桌面端，建模不拼接聊天历史或进行联网搜索。
+- 15 项内置技能由 DSH 注册和按阶段加载。两阶段通常各调用模型一次，开启模型复核后另有一次审查。参数校验和几何复核反复失败时改为分部件生成，模型请求采用单次超时。模型可查询本地知识和计算表达式。密钥保留在桌面端，建模不拼接聊天历史或进行联网搜索。
 - 通过标准输入输出启动同一程序的 `--cad-mcp` 模式。提供 `kb.lookup`、`geometry.calculate`、`design.review`、`plan.validate`、`script.preview`。只返回数据或脚本文本，不提供任意代码执行、文件写入或 COM 写操作。已移植 [solidworks-mcp-server](https://github.com/AvishakeAdhikary/solidworks-mcp-server) 的部分特征调用方式，未启动第三方 Python 服务。
 - 仅桌面宿主可授权和派发。首次实测明确失败时，程序最多规划一次新修订，按当前权限重新授权并保留原文档。若执行状态不明，仅允许核对或人工结束，不重发。历史任务详情使用 Windows DPAPI 加密，WebView2 会话会缓存任务卡。删除对话不会清除独立的派发记录。
 - 核心模块、版本和许可见 [DSH-NOTICES.txt](src/DSH-NOTICES.txt) 和 [CAD-THIRD-PARTY.txt](src/CAD-THIRD-PARTY.txt)。程序未内置通用终端、文件系统工具或插件市场。运行时、摘要、阶段顺序或通信异常时，任务会停止。
@@ -231,7 +239,7 @@ End Sub
 | `src/Harness/CadMcp.cs` | 本机 MCP 客户端、工具清单和调用接口 |
 | `src/Harness/SpatialAudit.cs` | 预览阶段的实体范围、投影、连通分组、部件最少数量和间距检查 |
 | `src/Harness/PreviewReview.cs` | 多视图或文本审查、结论校验和各轮问题记录 |
-| `tests/Harness/ReviewTests.cs`、`tests/review_smoke.py` | 断开、错位、缺件、四视图、复核上限、草案隔离和再次复核的回归测试 |
+| `tests/Harness/ReviewTests.cs`、`tests/review_smoke.py` | 断开、错位、缺件、四视图、连续复核、草案隔离和再次复核的回归测试 |
 | `docs/chair-*.png`、`docs/plane-*.png` | 回归测试中按修订前后几何渲染的四视图 |
 | `src/Harness/Formula.cs` | 有限算术与参数表达式求值 |
 | `src/Harness/ConceptScript.cs` | 多实体计划编译、基准和坐标转换、特征标记 |
@@ -242,6 +250,8 @@ End Sub
 | `runtime/worker.mjs`、`host-api.mjs` | 官方 DSH 组件注册、CAD 模型适配器、工具、串行环境适配 |
 | `runtime/package.json`、`package-lock.json`、`build.mjs` | 依赖锁定、浏览器打包、生成摘要与许可 |
 | `src/UI/dsh-runtime.js`、`dsh.js` | 预构建运行时和 Worker 消息桥，随 EXE 部署 |
+| `src/Harness/PlanRecovery.cs` | JSON 修复、局部替换、分组进度、复核反馈与重试策略 |
+| `tests/Harness/RecoveryTests.cs`、`tests/recovery_smoke.py` | 故障注入、长程恢复、可见性、暂停与取消 |
 | `src/Harness/DshSession.cs`、`src/DSH-NOTICES.txt` | 桌面端协议、超时与步骤校验，运行时清单及许可 |
 | `src/Harness/PartPlan.cs`、`PlanValidator.cs` | 设计与特征数据结构、部件依赖、轮廓、阵列和尺寸校验 |
 | `src/Harness/PartScript.cs` | 旧任务兼容、脚本摘要、临时文件保护与步骤索引 |

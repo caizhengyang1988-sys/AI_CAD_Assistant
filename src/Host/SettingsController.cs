@@ -76,6 +76,11 @@ namespace CadAssistant
             catch { return; }
             if (request == null || disposed) return;
             int id = request.id;
+            if (request.op == "cad.pause" || request.op == "cad.resume")
+            {
+                reply("settings", new { id, result = tasks.Pause(request.cancelId, request.op == "cad.pause") });
+                return;
+            }
             if (request.op == "cad.cancel")
             {
                 tasks.Cancel(request.cancelId);

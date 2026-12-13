@@ -20,6 +20,7 @@ namespace CadAssistant
             var reviewer=new PreviewReview("text",(instructions,prompt,png,ct)=>{
                 Check(png==null&&prompt.Contains(title) && prompt.Contains("F1"),"review context");
                 checks++;
+                if(expectFailure && checks==5)throw new ChatError("HTTP 401");
                 if(checks==1 && reason!=null)
                     return Task.FromResult(Tests.Json.Serialize(new{status="revise",summary="需要补全",issues=new[]{reason}}));
                 return Task.FromResult(Ready());
@@ -30,9 +31,9 @@ namespace CadAssistant
                 if(api==2)return Task.FromResult(first);
                 Check(instruction.Contains("校验反馈") && instruction.Contains(reason??"分离"),"feedback reached planner");
                 return Task.FromResult(replacement);
-            },CancellationToken.None,reviewer);
+            },CancellationToken.None,reviewer,(ms,ct)=>Task.CompletedTask);
             var plan=await worker.Pump(session.Plan(title,false,"test"),session.Receive);
-            Check(plan.review.blocked==expectFailure && checks==(expectFailure?3:2) && api==checks+1,"bounded independent review");
+            Check(plan.review.blocked==expectFailure && checks==(expectFailure?5:2) && api==checks+1,"independent review and recoverable draft");
             if(expectFailure)Check(plan.preview,"unresolved draft not executable");
             else Check(plan.review.history.Length==2 && plan.review.islands==1 && !plan.preview,"verified correction");
             if(output!=null){
@@ -94,7 +95,7 @@ namespace CadAssistant
             var reviewer=new PreviewReview("image",(system,input,png,ct)=>Task.FromResult("not JSON"));
             var a=await reviewer.Check("产品",Tests.Fixture("cube"),simple,1,()=>Task.FromResult("figure"),_=>{},CancellationToken.None);
             Check(a.blocked&&a.Interrupted,"invalid image verdict");
-            Console.WriteLine("PASS chair, missing wing, detached engines, coverage, image protocols, correction and limit");
+            Console.WriteLine("PASS chair, missing wing, detached engines, coverage, image protocols, correction and preserved draft");
         }
     }
 }

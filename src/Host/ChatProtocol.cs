@@ -17,7 +17,10 @@ namespace CadAssistant
 
     internal sealed class ChatError : Exception
     {
-        internal ChatError(string message) : base(message) { }
+        internal bool Incomplete { get; }
+        internal bool Transient { get; }
+        internal ChatError(string message, bool incomplete=false, bool transient=false) : base(message)
+        { Incomplete=incomplete; Transient=transient; }
     }
 
     // Chat messages never select a CAD operation or an HTTP destination.
@@ -119,6 +122,10 @@ namespace CadAssistant
             request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue(o.stream ? "text/event-stream" : "application/json"));
             request.Headers.ExpectContinue = false;
             var body = Body(o, lines, probe, instructions);
+            // Structured output is negotiated only on the known planner endpoint.
+            if (!probe && !string.IsNullOrWhiteSpace(instructions) && o.protocol == "chat" &&
+                target.GetLeftPart(UriPartial.Authority) == "https://api.deepseek.com")
+                body["response_format"] = new { type = "json_object" };
             if(previewPng!=null){
                 if(lines.Length!=1||probe||continuation!=null||string.IsNullOrWhiteSpace(instructions)||!previewPng.StartsWith("data:image/png;base64,",StringComparison.Ordinal))
                     throw new InvalidOperationException("几何图像请求格式无效。");
@@ -158,8 +165,8 @@ namespace CadAssistant
             .Where(x => Text(x,"type") == "text" || Text(x,"type") == "output_text")
             .Select(x => Text(x,"text")));
 
-        // Only public answer text is forwarded. Never render tool arguments or reasoning deltas.
-        internal static string Decode(string protocol, string raw, WebSearch search, out bool done, out string warning)
+        // Keep the optional provider display stream separate from answer text, tools and history.
+        internal static string Decode(string protocol, string raw, WebSearch search, out bool done, out string warning, Action<string> display = null)
         {
             done = false;
             warning = null;
@@ -183,6 +190,7 @@ namespace CadAssistant
             }
             if (protocol == "responses")
             {
+                if (type == "response.reasoning_summary_text.delta") display?.Invoke(Text(obj,"delta"));
                 if (type == "response.completed") { done = true; return ""; }
                 if (type == "response.incomplete" || Text(obj,"status") == "incomplete")
                     warning = "回答不完整，请检查输出上限或服务端限制。";
@@ -203,6 +211,8 @@ namespace CadAssistant
                 throw new ChatError("服务返回了未启用的工具调用，本次未执行。");
             if (Text(first,"finish_reason") == "stop" || Text(first,"finish_reason") == "tool_calls") done = true;
             var payload = Get(first, "delta") ?? Get(first, "message");
+            string detail = Text(payload, "reasoning_content");
+            if (detail.Length > 0) display?.Invoke(detail);
             var content = Get(payload, "content");
             return content as string ?? (content is object[] ? Blocks(content) : Text(payload,"refusal"));
         }

@@ -17,7 +17,7 @@ namespace CadAssistant
         public string[] issues { get; set; }
         public bool blocked { get; set; }
         public string[] history { get; set; }
-        internal bool Interrupted;
+        internal bool Interrupted, Retry;
         internal int LocalDefects;
     }
 
@@ -78,7 +78,8 @@ namespace CadAssistant
                         "\n待审几何数据\n" + geometry;
                     progress(image == null ? "模型正在比对需求、部件和坐标" : "模型正在复核四视图与部件关系");
                     var answer = await ask(instructions, input, image, ct);
-                    var result = PlanValidator.Parse(answer);
+                    report.Retry = true;
+                    var result = PlanRecovery.Decode(answer,progress);
                     string status = PlanValidator.Text(result, "status");
                     var issues = PlanValidator.List(result, "issues", 0, 8);
                     string summary = PlanValidator.Text(result, "summary");
@@ -86,6 +87,7 @@ namespace CadAssistant
                         !result.ContainsKey("issues") || issues.Any(i => !(i is string s) || string.IsNullOrWhiteSpace(s) || s.Length > 500) ||
                         ((status == "pass") != (issues.Length == 0)))
                         throw new InvalidOperationException("复核结论格式不完整，请重试或更换模型。");
+                    report.Retry = false;
                     problems.AddRange(issues.Cast<string>());
                     report.summary = check.Issues.Length > 0 && status == "pass" ?
                         "模型未指出问题，但本机检查发现数量或位置异常。请核对下列实体。" : summary;
@@ -94,6 +96,7 @@ namespace CadAssistant
                             ex is HttpRequestException || ex is System.IO.IOException || ex is TaskCanceledException))
                 {
                     report.Interrupted = true;
+                    if (ex is ChatError ce && ce.Incomplete) report.Retry = true;
                     report.summary = "本机几何检查已完成，模型复核未完成。";
                     var detail = ex is ChatError || ex is InvalidOperationException ? ex.Message : "服务连接中断，请检查网络和模型超时设置。";
                     problems.Add(detail + (mode == "image" ? " 若接口不接收图像，请在模型配置中选择「仅参数与结构」，或切换到支持视觉的模型。" : " 请检查模型配置后重试。"));
@@ -105,6 +108,7 @@ namespace CadAssistant
             string line = "第 " + round + " 轮 · " + (report.blocked ? "发现问题 · " + string.Join(" / ", report.issues.Take(3)) : report.summary);
             progress(line);
             history.Add(line);
+            if (history.Count > 40) history.RemoveAt(0);
             report.history = history.ToArray();
             return report;
         }

@@ -82,8 +82,8 @@ namespace CadAssistant
             var result=await Plan("只给代码，陶瓷杯",(s,t,c)=>{n++;if(n==4)Require(s.Contains("校验反馈"),"feedback");return Task.FromResult(replies.Dequeue());});
             Require(n==4&&result.preview,"retry and no escalation");
             n=0;
-            await Reject(()=>Plan("fixture",(s,t,c)=>{n++;return Task.FromResult("{}");}),"limit");
-            Require(n==3,"planning budget");
+            var recovered = await Plan("fixture",(s,t,c)=>Task.FromResult(++n<=3?"{}":Sample("cube",n==4?"design":"geometry")));
+            Require(n==5 && recovered.BodyCount==1,"recovery past previous stage budget");
             foreach(var action in new[]{"submit","fault","done"}){
                 var session=new DshSession((s,o)=>{},_=>{},(s,t,c)=>throw new Exception(),CancellationToken.None);
                 var t=session.Plan("test",false,"test");
@@ -93,7 +93,7 @@ namespace CadAssistant
             }
             var bad=CadKnowledge.Answer(new Dictionary<string,object>{{"id",1},{"method","tools/call"},{"params",new Dictionary<string,object>{{"name","sw.run"}}}});
             Require(Json.Serialize(bad).Contains("-32602"),"no MCP writes");
-            Console.WriteLine("PASS bounded repair, MCP math, permission boundary, rejected forged results");
+            Console.WriteLine("PASS adaptive repair, MCP math, permission boundary, rejected forged results");
         }
         private static void MultiBody(){
             var design=Fixture("cube").design;
@@ -201,7 +201,7 @@ namespace CadAssistant
             Directory.CreateDirectory(root);
             try
             {
-                Basics(root);MultiBody();await Planner(root);await ReviewTests.RunAll(root);await Flow(root);
+                Basics(root);MultiBody();await Planner(root);await ReviewTests.RunAll(root);await RecoveryTests.RunAll();await Flow(root);
                 if(args.Length==2 && args[0]=="--fixtures") {
                     Directory.CreateDirectory(args[1]);
                     foreach(string f in Directory.GetFiles(root).Select(Path.GetFileName).Where(f=>f.EndsWith(".swb")||f.EndsWith("-check.json")||f=="ui.json"))

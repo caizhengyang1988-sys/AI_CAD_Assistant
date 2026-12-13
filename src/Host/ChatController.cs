@@ -141,23 +141,23 @@ namespace CadAssistant
             }
         }
 
-        internal async Task<string> AskPlan(Profile profile,string rules,string text,CancellationToken token,string previewPng=null)
+        internal async Task<string> AskPlan(Profile profile,string rules,string text,CancellationToken token,string previewPng=null, Action<string> display=null)
         {
             // This profile was freshly decrypted for one planner call. Never save
             // these overrides or mix general chat history into a CAD request.
             var options = profile.options;
             options.webSearch = false;
-            options.maxTokens = Math.Min(options.maxTokens ?? 8192,16384);
+            options.maxTokens = options.maxTokens ?? 16384;
             var search = new WebSearch(profile,true,_=>{});
             var result = new StringBuilder();
             using (var request = ChatProtocol.Request(profile,new[]{new ChatLine {role="user",content=text}},false,search,instructions:rules,previewPng:previewPng))
             {
                 request.Headers.UserAgent.ParseAdd("deepseek-harness/" + DshSession.Version +
-                    " (+https://github.com/deepseek-ai/deepseek-harness) AI-CAD-Assistant/0.8.0");
+                    " (+https://github.com/deepseek-ai/deepseek-harness) AI-CAD-Assistant/0.9.0");
                 await ReadReply(request,options.protocol,token,piece=>{
-                    if(result.Length+piece.Length>64000)throw new ChatError("建模计划过长，已停止接收。");
+                    if(result.Length+piece.Length>64000)throw new ChatError("建模计划过长，切换到精简输出。",incomplete:true);
                     result.Append(piece);
-                },search);
+                },search,display);
             }
             string answer=result.ToString();
             if(profile.key.Length>=8 && answer.Contains(profile.key))
@@ -166,7 +166,7 @@ namespace CadAssistant
         }
 
         private async Task ReadReply(HttpRequestMessage request, string protocol,
-            CancellationToken token, Action<string> emit, WebSearch search)
+            CancellationToken token, Action<string> emit, WebSearch search, Action<string> display = null)
         {
             using (var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token))
             {
@@ -176,7 +176,7 @@ namespace CadAssistant
                     // Raw vendor errors can contain secrets, internal URLs or echoed prompts.
                     throw new ChatError("HTTP " + code + " · " + Status(code) +
                         (code == 400 && search.Kind != "off" && search.Kind != "unsupported" ?
-                        " 若服务不支持搜索，可关闭“允许联网搜索”再试。" : ""));
+                        " 若服务不支持搜索，可关闭“允许联网搜索”再试。" : ""), transient:code==408 || code==429 || code>=500);
                 }
                 using (token.Register(response.Dispose))
                 using (var stream = await response.Content.ReadAsStreamAsync())
@@ -206,23 +206,23 @@ namespace CadAssistant
                             payload.Clear();
                             if (data.Length > 0)
                             {
-                                string piece = ChatProtocol.Decode(protocol, data, search, out bool done, out string warning);
+                                string piece = ChatProtocol.Decode(protocol, data, search, out bool done, out string warning, display);
                                 if (!string.IsNullOrEmpty(piece))
                                 {
                                     emit(piece);
                                     hasText |= !string.IsNullOrWhiteSpace(piece);
                                 }
-                                if (warning != null) throw new ChatError(warning);
+                                if (warning != null) throw new ChatError(warning,incomplete:true);
                                 if (done) break;
                             }
                         }
                         if (line == null)
                         {
-                            if (sse && hasText) throw new ChatError("流式连接提前关闭。请重试或在高级选项中关闭流式回复。");
+                            if (sse && hasText) throw new ChatError("流式连接提前关闭。请重试或在高级选项中关闭流式回复。",incomplete:true);
                             break;
                         }
                     }
-                    if (!hasText && !search.Requested) throw new ChatError("接口未返回正文，请检查模型 ID、接口格式和输出上限。");
+                    if (!hasText && !search.Requested) throw new ChatError("接口未返回正文，请检查模型 ID、接口格式和输出上限。",incomplete:true);
                 }
             }
         }

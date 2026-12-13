@@ -35,6 +35,47 @@ namespace CadAssistant
         private TaskCompletionSource<string> image;
         private string nonce;
         private int inspections;
+        private readonly PlanRecovery recovery;
+        private TaskCompletionSource<bool> gate;
+        private readonly Func<int,CancellationToken,Task> wait;
+        internal PartPlan StoppedDraft()
+        {
+            if (best == null) return null;
+            best.preview = true;
+            best.review.blocked = true;
+            return best;
+        }
+        internal bool Pause(bool pause)
+        {
+            if (result.Task.IsCompleted) return false;
+            if (pause)
+            {
+                if (gate == null) gate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            }
+            else
+            {
+                var pending = gate; gate = null;
+                pending?.TrySetResult(true);
+            }
+            return true;
+        }
+        internal async Task Checkpoint()
+        {
+            cancel.ThrowIfCancellationRequested();
+            while (gate != null)
+            {
+                var paused = gate;
+                using (cancel.Register(() => paused.TrySetCanceled())) await paused.Task;
+                cancel.ThrowIfCancellationRequested();
+            }
+        }
+        private async Task Backoff(int n)
+        {
+            if (n < 2) return;
+            int seconds = Math.Min(120, 2 << Math.Min(6,n-2));
+            progress("连续修订中 · " + seconds + " 秒后继续，可暂停或停止 · 后续请求可能计费");
+            await wait(seconds*1000, cancel);
+        }
         private string[] restore;
         internal string Phase { get; private set; } = "启动与 MCP 握手";
         private string Heading => designJson == null ? "需求分解" : "特征规划";
@@ -80,10 +121,10 @@ namespace CadAssistant
             return Accept(best);
         }
         private McpClient mcp;
-        private int sequence, rounds, queries, attempt;
+        private int sequence, rounds, queries, corrections;
         private bool handling, preview, submitted;
-        internal DshSession(Action<string, object> send, Action<string> progress, Func<string, string, CancellationToken, Task<string>> ask, CancellationToken cancel, PreviewReview reviewer = null)
-        { this.reviewer = reviewer ?? new PreviewReview("local", null); this.send = send; this.progress = progress; this.ask = ask ?? throw Fault(); this.cancel = cancel; }
+        internal DshSession(Action<string, object> send, Action<string> progress, Func<string, string, CancellationToken, Task<string>> ask, CancellationToken cancel, PreviewReview reviewer = null, Func<int,CancellationToken,Task> delay = null)
+        { recovery = new PlanRecovery(progress); wait = delay ?? Task.Delay; this.reviewer = reviewer ?? new PreviewReview("local", null); this.send = send; this.progress = progress; this.ask = ask ?? throw Fault(); this.cancel = cancel; }
         internal async Task<PartPlan> Plan(string text, bool onlyPreview, string model, string feedback = null, PartPlan prior = null)
         {
             cancel.ThrowIfCancellationRequested();
@@ -132,7 +173,6 @@ namespace CadAssistant
                         case "digest": throw new InvalidOperationException("内置 DSH 摘要校验失败。请从同一版本 ZIP 完整解压，勿混用版本。");
                         case "version": throw new InvalidOperationException("内置 DSH 版本不匹配，请完整解压新版程序并重新启动。");
                         case "startup": case "worker": throw new InvalidOperationException("WebView2 未能启动独立规划进程，请更新运行时并重新启动。");
-                        case "limit": throw new InvalidOperationException("规划回合已用尽。请减少细节或拆分任务后重试。");
                         default: throw new InvalidOperationException("DSH 工具未能完成本轮规划。请查看最近步骤，减少重复构件后重试。");
                     }
                 }
@@ -169,11 +209,19 @@ namespace CadAssistant
                         return new { candidate };
                     }
                     Phase = Heading + " · 请求 " + (rounds + 1);
-                    if (++rounds > 11) throw new InvalidOperationException("模型请求次数已达上限，请简化要求或将产品拆成几个模块。");
-                    if (string.IsNullOrWhiteSpace(r.instruction) || r.instruction.Length > 150000)
+                    await Backoff(Math.Max(corrections / 2, recovery.Stalls));
+                    await Checkpoint();
+                    rounds++;
+                    if (string.IsNullOrWhiteSpace(r.instruction) || r.instruction.Length > 230000)
                         throw new InvalidOperationException("本次规划数据过长或为空，请减少重复描述和阵列数量。");
-                    progress("DSH · " + (designJson == null ? "分解需求与估算尺寸" : "规划实体和特征") + " · 模型调用 " + rounds);
-                    candidate = await ask(r.instruction, original, cancel);
+                    progress("DSH · " + (designJson == null ? "分解需求与估算尺寸" : "规划实体和特征") + " · 规划第 " + rounds + " 轮");
+                    try { candidate = await ask(r.instruction, original, cancel); }
+                    catch (ChatError e) when (e.Incomplete)
+                    {
+                        progress("DSH · " + e.Message + " · 调整生成粒度");
+                        candidate = "";
+                    }
+                    await Checkpoint();
                     if (candidate == null) throw Fault();
                     return new { candidate };
                 case "review" when candidate != null && plan == null:
@@ -184,11 +232,12 @@ namespace CadAssistant
                     try
                     {
                         System.Collections.Generic.Dictionary<string, object> m;
-                        try { m = PlanValidator.Parse(raw); } catch (InvalidOperationException e) { throw new PlanIssue(e.Message); }
+                        try { m = recovery.Read(raw); }
+                        catch (InvalidOperationException ex) { throw new PlanIssue(ex.Message); }
                         var tool = PlanValidator.Text(m, "tool");
                         if (tool != "")
                         {
-                            if (++queries > 3) throw new InvalidOperationException("超出本次知识查询预算。");
+                            if (++queries > 3) throw new PlanIssue("已有多次查询，请根据已返回的资料直接生成计划。");
                             var q = PlanValidator.Text(m, "query");
                             string info;
                             if (tool == "kb.lookup") info = await mcp.Call(tool, new { key = q });
@@ -202,15 +251,20 @@ namespace CadAssistant
                             var question = PlanValidator.Text(m, "question");
                             throw new InvalidOperationException("需要补充信息 · " + question.Substring(0, Math.Min(350, question.Length)));
                         }
+                        queries = 0;
+                        raw = json.Serialize(m);
                         if (designJson == null)
                         {
                             designJson = await mcp.Call("design.review", new { design = raw });
                             var design = json.Deserialize<Design>(designJson);
                             preview |= design.intent == "preview";
                             progress("MCP · design.review · " + design.title + " · " + design.parts.Length + " 个部件，" + design.parameters.Length + " 项参数");
-                            attempt = 0;
+                            recovery.Start(design);
                             return new { stage = "design", design };
                         }
+                        try { if (!recovery.Collect(ref m)) return recovery.Feedback("上一组已通过。", false); }
+                        catch (InvalidOperationException ex) { throw new PlanIssue(ex.Message); }
+                        raw = json.Serialize(m);
                         var verdict = await mcp.Call("plan.validate", new { design = designJson, geometry = raw });
                         var d = PlanValidator.ReadDesign(PlanValidator.Parse(designJson));
                         var validated = PlanValidator.ReadPlan(d, m, preview);
@@ -218,27 +272,33 @@ namespace CadAssistant
                         if (PlanValidator.Text(PlanValidator.Parse(verdict), "hash") != check) throw Fault();
 
                         progress("MCP · plan.validate · " + validated.steps.Length + " 步，预计 " + validated.BodyCount + " 个实体 · 编译摘要一致");
-                        Phase = "几何复核 · 第 " + (++inspections) + " 轮";
-                        validated.review = await reviewer.Check(original, validated, raw, inspections, () => Capture(validated), progress, cancel);
+                        int retries = 0;
+                        do
+                        {
+                            await Checkpoint();
+                            Phase = "几何复核 · 第 " + (++inspections) + " 轮";
+                            validated.review = await reviewer.Check(original, validated, raw, inspections, () => Capture(validated), progress, cancel);
+                            if (!validated.review.Retry) break;
+                            if (best == null) best = validated;
+                            progress("复核响应不完整 · 保留几何，重新检查");
+                            await Backoff(++retries);
+                        } while (true);
+                        await Checkpoint();
                         var audit = validated.review;
                         if (!audit.blocked) return Accept(validated);
                         if (best == null || (!audit.Interrupted && (audit.LocalDefects < best.review.LocalDefects ||
                            (audit.LocalDefects == best.review.LocalDefects && audit.issues.Length <= best.review.issues.Length)))) best = validated;
                         best.review.history = audit.history;
                         if (audit.Interrupted) return Draft("复核中断，未放行脚本。" + (best == validated ? "" : audit.issues.Last()));
-                        if (inspections >= 3 || rounds >= 11) return Draft("修订后仍有问题，仅保留草案。请按反馈调整需求。");
-                        var phaseFeedback = string.Join("\n", audit.issues);
-                        return new { stage = "revise", reason = "请修正所有下列问题，保留已正确的尺寸和构件。\n" + phaseFeedback };
+                        corrections++;
+                        var phaseFeedback = "请修正所有下列问题，保留已正确的尺寸和构件。\n" + string.Join("\n", audit.issues);
+                        recovery.Reviewed(raw,phaseFeedback);
+                        return recovery.Feedback(phaseFeedback, false);
                     }
                     catch (PlanIssue e) { reason = e.Message; }
                     if (restore != null) throw new InvalidOperationException("历史方案不能直接载入，请重新生成。" + reason);
                     progress("MCP · 校验未通过 · " + reason);
-                    if (++attempt >= 3 || rounds >= 11)
-                    {
-                        if (best != null) return Draft("后续修订未通过参数校验 · " + reason);
-                        throw new InvalidOperationException("多次校验未通过 · " + reason + " 请核对尺寸和约束，或将需求拆分为主体和附属件。");
-                    }
-                    return new { stage = "revise", reason };
+                    return recovery.Feedback(reason);
                 case "skills" when designJson != null && plan == null && candidate == null:
                     if (r.skills == null || r.skills.Length > 20) throw Fault();
                     progress("DSH · 已加载 " + string.Join("、", r.skills));
