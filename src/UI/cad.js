@@ -176,12 +176,43 @@ window.CadUI = (() => {
     const hint=node('small','','模型返回的思考文本仅在本次窗口中显示。');
     body.append(hint,log);
     panel.append(title,body);
-    const state={panel,paused:false,rounds:0,controls:null};
-    let latest,current;
+    const snapshot=node('section','cad-current');
+    const heading=node('div','current-heading'), output=node('div','current-result','正在读取建模需求…');
+    heading.append(node('strong','','最新结果'));
+    const stats=node('small');
+    heading.append(stats);
+    output.setAttribute('role','status');
+    const scene=node('div','plan-scene live-scene'),stage=node('small','live-stage');
+    scene.hidden=true;stage.hidden=true;
+    snapshot.append(heading,output,stage,scene);
+    const state={panel,snapshot,paused:false,rounds:0,controls:null};
+    let latest,current,viewer,lastResult='';
+    state.geometry=msg=>{
+      if(!Array.isArray(msg.features)||!msg.features.length||msg.features.length>128)return;
+      scene.hidden=stage.hidden=false;
+      stage.textContent=msg.label+' · 已构建 '+msg.parts+'/'+msg.total+' 组';
+      if(viewer)viewer.update(msg.features);
+      else viewer=PlanView(scene,msg.features);
+    };
+    state.completed=()=>{
+      viewer?.dispose();scene.replaceChildren();scene.hidden=stage.hidden=true;
+      if(turn.job || turn.error)output.textContent=turn.error||turn.job.message;
+    };
+    state.record=text=>{
+      // Keep the last completed result on screen across start/wait notifications.
+      const busy=/^(请求 \d+ ·|正在|DSH · (?:已加载|分解需求|规划实体)|绘制几何|模型正在|连续修订中|暂时无法连接|复核响应不完整)/.test(text);
+      if(!busy)lastResult=text;
+      output.textContent=lastResult||text;
+      output.classList.toggle('issue',/未通过|中断|分离|超时|未完成|发现问题/.test(output.textContent));
+      stats.textContent=state.rounds?'累计 '+state.rounds+' 次请求':'';
+      const event=node('p',/未通过|截断|超时/.test(text)?'issue':'',text);
+      log.append(event);
+    };
+    panel.addEventListener('toggle',()=>{if(panel.open)body.scrollTop=body.scrollHeight;});
     state.refresh=()=>{
       const follow=body.scrollHeight-body.scrollTop-body.clientHeight<48;
-      log.replaceChildren(...turn.trace.slice(-40).map(t=>node('p',/未通过|截断|超时/.test(t)?'issue':'',t)));
-      caption.textContent='思考与执行详情'+(state.rounds?' · '+state.rounds+' 次请求':'');
+      state.record(turn.progress);
+      caption.textContent='思考与执行详情';
       if(follow)body.scrollTop=body.scrollHeight;
     };
     state.show=msg=>{
@@ -190,11 +221,11 @@ window.CadUI = (() => {
         latest=msg.round;
         const entry=node('section'), heading=node('b','','请求 '+msg.round+' · '+msg.label);
         current=node('p');
-        entry.append(heading,current);body.insertBefore(entry,log);
-        if(body.children.length>14)body.children[1].remove();
-        hint.textContent='模型返回的思考文本 · 仅本次窗口可见，保留最近 12 次';
+        entry.append(heading,current);log.append(entry);
+        hint.textContent='模型返回的思考文本 · 仅本次窗口可见';
       }
-      current.textContent=msg.text;
+      if(msg.append)current.append(document.createTextNode(msg.text));
+      else current.textContent=msg.text;
       if(follow)body.scrollTop=body.scrollHeight;
     };
     live.set(turn,state);
@@ -202,7 +233,10 @@ window.CadUI = (() => {
   }
   function render(turn,reply) {
     const session=live.get(turn);
-    if(session)reply.append(session.panel);
+    if(session){
+      if(turn.progress || (!turn.job && !turn.error))reply.append(session.snapshot);
+      reply.append(session.panel);
+    }
     if(turn.job)reply.append(view(turn.job,turn,events.copy));
     if(turn.progress) {
       const p=node('div','job-progress',turn.progress);
@@ -220,7 +254,7 @@ window.CadUI = (() => {
         for(const line of turn.trace)details.append(node('p','',line));
         error.append(details);
       }
-      error.append(button('复制诊断信息',()=>events.copy(['AI 建模助手 0.9.0',turn.error,...(turn.trace||[])].join('\n')),'text-action'));
+      error.append(button('复制诊断信息',()=>events.copy(['AI 建模助手 0.10.0',turn.error,...(turn.trace||[])].join('\n')),'text-action'));
       reply.append(error);
       if(!turn.job && /HTTP|超时|服务|API|配置|Token/.test(turn.error))
         reply.append(button('检查模型配置',events.configure,'action job-action'));
@@ -248,6 +282,7 @@ window.CadUI = (() => {
       if(!index || data.value?.id!==index || signal.aborted)return;
       if(data.type==='cadProgress')progress(data.value.line);
       if(data.type==='cadThinking')state.show(data.value);
+      if(data.type==='cadGeometry'){state.geometry(data.value);paint();}
     };
     const abort=()=>{
       if(index)SettingsUI.request('cad.cancel',{cancelId:index}).catch(()=>{});
@@ -316,7 +351,7 @@ window.CadUI = (() => {
     } catch(e) {turn.error=safe(e.message);}
 
     finally {
-      state.controls=null;state.paused=false;running=false;turn.progress='';
+      state.completed();state.controls=null;state.paused=false;running=false;turn.progress='';
       bridge?.removeEventListener?.('message',onProgress);
       signal.removeEventListener('abort',abort);
     }

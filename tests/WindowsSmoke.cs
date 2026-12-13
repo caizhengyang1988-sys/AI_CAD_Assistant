@@ -218,6 +218,8 @@ internal sealed class ChatFixture : IDisposable
         Console.WriteLine("PASS native feature correction for missing coordinate");
         await Round("void 0","true", reply(new {status="revise",summary="Back missing",issues=new[]{"Add back panel"}}),
             json,ok,chat,bearer,"image_url","data:image/png;base64,iVBOR","F1");
+        await Until("document.querySelector('.cad-current .live-scene canvas')?.width>0 && document.querySelector('.current-result')?.textContent.includes('Add back panel') && !document.querySelector('.cad-thinking').open", "No current geometry or latest result while revising");
+        Console.WriteLine("PASS live geometry with collapsed progress");
         await Round("void 0","true",reply(new {steps=new[]{
             new {part="seat",op="box",at=new[]{0,440,0},size=new[]{440,40,440}},
             new {part="seat",op="box",at=new[]{0,650,-200},size=new[]{440,400,40}}}}),

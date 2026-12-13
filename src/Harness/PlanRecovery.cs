@@ -16,11 +16,28 @@ namespace CadAssistant
         private Design design;
         private string working, previous, review;
         private int target, failures, malformed, repeats, part, unchanged;
-        private string lastGeometry;
+        private readonly Queue<string> shapes = new Queue<string>();
+        private PartPlan basis;
         private List<object> committed;
         private readonly Queue<string> recent = new Queue<string>();
-        internal PlanRecovery(Action<string> progress) { this.progress = progress; }
-        internal int Stalls => Math.Max(repeats, failures / 2);
+        private readonly Action<PartPlan,string> show;
+        internal PlanRecovery(Action<string> progress, Action<PartPlan,string> show=null)
+        {
+            this.progress = progress; this.show = show;
+        }
+        // Preview the independently validated prefix only. It is never a dispatchable job.
+        private void ShowPrefix(int n)
+        {
+            if (n < 1 || show == null || working == null) return;
+            try
+            {
+                var m = PlanValidator.Parse(working);
+                m["steps"] = PlanValidator.List(m, "steps", 1, 128).Take(n).ToArray();
+                var prefix = PlanValidator.ReadPlan(design,m,true,true);
+                show(prefix,"局部草案 · 前 " + n + " 步已校验");
+            }
+            catch (InvalidOperationException) { /* Retain the last verified view. */ }
+        }
         internal void Start(Design d)
         {
             design = d; working = null; Reset();
@@ -29,13 +46,15 @@ namespace CadAssistant
         {
             target = failures = malformed = repeats = 0; previous = null; recent.Clear();
         }
-        internal void Reviewed(string geometry, string issues)
+        internal void Reviewed(string geometry, string issues, PartPlan source, string attempted)
         {
             working = geometry; review = issues;
             committed = null; target = 0; failures = malformed = 0;
             Remember(issues);
-            unchanged = geometry == lastGeometry ? unchanged + 1 : 0;
-            lastGeometry = geometry;
+            basis = source;
+            unchanged = shapes.Contains(attempted) ? unchanged + 1 : 0;
+            shapes.Enqueue(attempted);
+            if (shapes.Count > 6) shapes.Dequeue();
             if (unchanged >= 2 || repeats >= 2)
             {
                 progress("多轮复核仍有相同问题 · 按部件重建接触关系");
@@ -154,17 +173,48 @@ namespace CadAssistant
                 }
             }
         }
+        // F numbers refer to expanded geometry, not to unexpanded array steps.
+        // Rebuild a fresh copy, preserve added parts, and run the full validation path.
+        private Map Move(Map change)
+        {
+            if (basis == null || committed != null || target > 0 || change.Count != 1)
+                throw new InvalidOperationException("moves 仅在完整几何复核后单独使用。");
+            var result = PlanValidator.Parse(basis.ReviewInputs()[1]);
+            var extra = basis.design.parts.Skip(design.parts.Length).ToArray();
+            if (extra.Length > 0) result["addParts"] = extra.Select(x=>(object)PlanValidator.Parse(json.Serialize(x))).ToArray();
+            var rows = PlanValidator.List(result,"steps",1,128);
+            var touched = new HashSet<int>();
+            var vars = design.parameters.ToDictionary(x=>x.id,x=>x.value);
+            foreach (var entry in PlanValidator.List(change,"moves",1,128))
+            {
+                var move = PlanValidator.Object(entry);
+                if (move.Count != 2) throw new InvalidOperationException("位移只可包含 features 和 delta。");
+                var delta = PlanValidator.List(move,"delta",3,3).Select(x=>Formula.Eval(x,vars)).ToArray();
+                if (delta.All(x=>x==0)) throw new InvalidOperationException("位移不能全部为零。");
+                foreach (var value in PlanValidator.List(move,"features",1,128))
+                {
+                    var key = Convert.ToString(value,System.Globalization.CultureInfo.InvariantCulture);
+                    if (!int.TryParse(key,out int index) || index<1 || index>rows.Length || !touched.Add(index))
+                        throw new InvalidOperationException("位移中 F 编号重复或越界，请使用 1 至 " + rows.Length + " 的编号。");
+                    PlanValidator.Object(rows[index-1])["at"] = basis.steps[index-1].at.Zip(delta,(x,y)=>(object)(x+y)).ToArray();
+                }
+            }
+            progress("局部位移修订 · 更新 " + touched.Count + " 个特征，其余位置和尺寸保持不变");
+            return result;
+        }
         internal Map Read(string raw)
         {
             Map m;
             try { m = Decode(raw,progress); }
             catch (InvalidOperationException) { malformed++; throw; }
+            malformed = 0;
             if (m.ContainsKey("tool") || PlanValidator.Text(m,"intent") == "clarify") return m;
             if (design == null)
             {
                 if (m.ContainsKey("parameters") && m.ContainsKey("parts")) working = json.Serialize(m);
                 return m;
             }
+            if (m.ContainsKey("moves")) m = Move(m);
             // If the model returns just the requested replacement without its index,
             // bind it only when the component is unambiguous. Never drop the other steps.
             if (target > 0 && working != null && committed == null && m.Count == 1 &&
@@ -225,7 +275,11 @@ namespace CadAssistant
                 throw new InvalidOperationException(next.id + " 至少需要 " + next.minBodies + " 个正实体。");
             committed.AddRange(rows); part++; Reset();
             progress("分段校验通过 · " + next.name + " · " + part + "/" + design.parts.Length);
-            if (part < design.parts.Length) return false;
+            if (part < design.parts.Length)
+            {
+                show?.Invoke(validated, "分部件草案 · " + next.name + " 已加入");
+                return false;
+            }
             committed = null;
             working = json.Serialize(merged); m = merged;
             return true;
@@ -238,11 +292,33 @@ namespace CadAssistant
                 Remember(reason);
                 var match = Regex.Match(reason, @"^第 (\d+) 步");
                 if (match.Success && working != null && committed == null && design != null)
+                {
                     target = int.Parse(match.Groups[1].Value);
+                    ShowPrefix(target-1);
+                }
+                if (committed != null && failures >= 4 && malformed == 0)
+                {
+                    // A later feature may be impossible with the previous group's geometry.
+                    // Re-open the previous group without losing unrelated validated groups.
+                    if (part > 0)
+                    {
+                        string rollback=design.parts[--part].id;
+                        committed.RemoveAll(x=>ChatProtocol.Text(x,"part")==rollback);
+                        progress("分部件校验受阻 · 回退到 " + design.parts[part].name + "，重新核对连接位置");
+                        reason += " 上一组可能与本组存在冲突，先重建上一组的连接位置。";
+                    }
+                    else
+                    {
+                        committed = null;
+                        progress("首个部件反复失败 · 改为整体规划，简化几何操作");
+                        reason += " 放弃本次分组草案，保持用户约束，改用更简单的基本操作，返回全部部件。";
+                    }
+                    Reset();
+                }
                 if (design != null && committed == null && (malformed >= 2 || failures >= 5))
                 {
                     progress("切换为分部件生成 · 每组通过后保留进度");
-                    committed = new List<object>(); part = 0; working = null; target = 0;
+                    committed = new List<object>(); part = 0; working = null; Reset();
                 }
             }
             string context = working ?? "", hint = reason;
@@ -257,10 +333,17 @@ namespace CadAssistant
                 hint += "\n请只修正第 " + target + " 步，返回 {\"replaceStep\":" + target +
                     ",\"steps\":[完整的替代步骤对象]}，索引从 1 起且尚未展开阵列。宿主会保留其余步骤。";
             }
+            else if (basis != null)
+            {
+                hint += "\n若只有位置或间隙错误，优先只返回 {\"moves\":[{\"features\":[1,2],\"delta\":[0,-5,0]}]}。"+
+                    "features 使用按 count 展开后从 1 起的 F 编号，delta 是相对当前方案的全局平移量 [X,Y,Z] mm。"+
+                    "列表各组不能重叠。保持相接子组件整体、对称性、用户尺寸和数量。外接框位移仅供估算。"+
+                    "若缺件、尺寸、轴向或支撑本身有误，返回完整 steps，不得仅移动掩盖。";
+            }
             else if (design == null && failures >= 2)
                 hint += "\n缩短为最小完整设计。优先直接给定估算数值，避免复杂公式，保留所有用户指定尺寸与必需部件。";
             else hint += "\n请修正并返回完整 JSON 对象。";
-            if (review != null && reason != review) hint += "\n几何约束 " + review;
+            if (review != null && reason != review) hint += "\n上次完整方案的几何约束（原 F 编号不能直接用于当前部件） " + review;
             if (recent.Count > 1) hint += "\n避免回退，近期问题 " + string.Join(" / ", recent.Distinct());
             if (repeats > 0) hint += "\n相同错误已经重复出现，改用更简单的操作或显式坐标，禁止原样重发。";
             return new { stage = "revise", reason = hint, context };

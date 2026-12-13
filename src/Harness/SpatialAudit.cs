@@ -150,17 +150,28 @@ namespace CadAssistant
             if (groups.Length > 1 && plan.design.layout != "separate")
             {
                 issues.Add("应为连通产品，检测到 " + groups.Length + " 组分离的实体。请调整位置、尺寸或补充真实连接件。");
+                // Connect outward from the largest cluster. Two equally detached objects
+                // must not both be told to move towards one another.
+                var attached = groups[0].ToList();
                 foreach (var g in groups.Skip(1).Take(8))
                 {
                     var pair = (from i in g
-                                from j in Enumerable.Range(0, boxes.Length)
-                                where root(i) != root(j)
-                                let distance = boxes[i].MinDistance(boxes[j])
-                                orderby distance
-                                select new { a = boxes[i], b = boxes[j], distance }).First();
+                                from j in attached
+                                let a = boxes[i]
+                                let b = boxes[j]
+                                let joint = parts[a.S.part].joins.Contains(b.S.part) || parts[b.S.part].joins.Contains(a.S.part)
+                                let distance = a.MinDistance(b)
+                                orderby joint descending, distance
+                                select new { a, b, distance }).First();
+                    attached.AddRange(g);
                     string gap = pair.distance <= Eps ? "轮廓投影未接触" : "包围盒间距 " + F(pair.distance) + " mm，" +
                         string.Join("、", Axes.Where(k => pair.a.Gap(pair.b, k) > 0).Select(k => "XYZ"[k] + " 向至少 " + F(pair.a.Gap(pair.b, k)) + " mm"));
-                    issues.Add(pair.a.Label + " 与最近的 " + pair.b.Label + " " + gap + "。");
+                    var delta = Axes.Select(k => pair.a.Hi[k] < pair.b.Lo[k] ? pair.b.Lo[k]-pair.a.Hi[k] :
+                        pair.a.Lo[k] > pair.b.Hi[k] ? pair.b.Hi[k]-pair.a.Lo[k] : 0);
+                    string correction = pair.distance <= Eps ? "请核对实际轮廓，不能只看外接框。" :
+                        "若移动分离组 [" + string.Join(",",g.Select(i=>boxes[i].Index+1)) + "]，到包围盒相接的最小位移 [" +
+                        string.Join(",",delta.Select(F)) + "] mm，仍须核对轮廓和设计约束。";
+                    issues.Add(pair.a.Label + " 与连接候选 " + pair.b.Label + " " + gap + "。" + correction);
                 }
             }
             return new SpatialAudit { Islands = groups.Length, Issues = issues.ToArray(), Inventory = string.Join("\n", boxes.Select(b => b.Describe())) };

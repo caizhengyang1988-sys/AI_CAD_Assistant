@@ -1,6 +1,6 @@
 # AI 建模助手 · AI_CAD_Assistant
 
-**Windows x64 · v0.9.0 · 自动纠错与分部件规划**
+**Windows x64 · v0.10.0 · 实时几何进度与局部修订**
 
 [下载 Windows 运行包](https://github.com/caizhengyang1988-sys/AI_CAD_Assistant/raw/refs/heads/main/dist/AI_CAD_Assistant-win-x64.zip) · [使用与验收指南](docs/Harness-Guide.md) · [SOLIDWORKS 连接说明](docs/SOLIDWORKS-Guide.pdf) · [校验值](dist/SHA256SUMS) · [源码](src/) · [自动化测试](tests/)
 
@@ -13,13 +13,23 @@
 
 上图由自动化测试数据生成。产品名称不决定脚本，示例只提供提示词。九份模拟模型响应放在 tests/Plans，仅用于开发测试，不随程序分发。实际造型和规划质量取决于大模型与几何操作的适用范围。
 
-## 0.9.0 规划出错后会怎样
+## 建模中的最新结果
+
+**最新结果** 始终显示最近一次实际反馈。新请求、绘制四视图或等待重试时，这条结果会保留。已校验的步骤、分组及待复核的整体方案都能在任务卡中旋转查看。下图是自动化测试产生的界面，示意数据来自本地回放。
+
+<img src="docs/progress.png" width="420" alt="详情折叠时仍显示最近一步的结果和可旋转的几何草案">
+
+- 正常步骤之间不增加等待。连续修订、复核响应不完整及暂时性连接问题的下一次重试统一等待 **2 秒**。这个时间不包含模型自身的处理和网络传输。
+- 对分离的部件，程序列出可能的连接目标及沿三个方向的最小包围盒位移，供模型判断。模型可只提交指定 F 编号的位移，宿主从完整几何重新校验。需要补件时仍可生成完整方案。
+- 复核问题变多时回到较好的方案。反复出现相同形状时改按组检查，后续组受阻时可退回前一组调整连接。连接性初筛不等价于几何精度或设计正确性保证。
+
+## 规划出错后会怎样
 
 - 建模时点 **思考与执行详情** 查看当前阶段、请求次数、校验和修订。若要看模型提供的思考文本，在模型扳手的 **高级选项 → DeepSeek 思考模式** 选择开启并保存。原有设置沿用，预设默认关闭思考。模型未返回此字段时只展示可核对的步骤。
 - 官方 DeepSeek Chat Completions 建模请求使用 [JSON Output](https://api-docs.deepseek.com/zh-cn/guides/json_mode/)。程序会规范尾逗号和部分公式引号，按依赖排序参数，支持无圆角矩形的平面旋转、阵列逐项坐标和复用相同部件。不会补猜缺少的坐标、忽略相互冲突的部件或绕过校验。
 - 出错时可只替换出错步骤。连续不完整的输出会触发分部件规划，逐组检查并保留进度。合并结果须重新通过 MCP、编译摘要、空间检查和已选的复核流程。
-- **可恢复的规划错误持续自动修订，期间会产生 API 费用。** 遇到反复失败、超时、限流或暂时性网络问题会逐步延长等待。点 **暂停** 可阻止后续模型请求，当前请求仍可完成。点 **继续** 恢复。点 **停止** 或按 Esc 取消，已有可保留的未通过几何时保存为草案。鉴权失败、余额不足、配置或本地运行时异常需要先处理。SOLIDWORKS 不会因此重复派发。
-- 思考文本取自接口返回的显示字段，仅驻留当前窗口内存，按任务保留最近 12 次提供文本的请求，每次至多 32,000 字符。不进入对话持久化、任务数据库、复制诊断或后续规划请求。详见 [DeepSeek 思考模式](https://api-docs.deepseek.com/zh-cn/guides/thinking_mode/)。
+- **可恢复的规划错误持续自动修订，期间会产生 API 费用。** 请关注累计请求次数。点 **暂停** 可阻止后续模型请求，当前请求仍可完成。点 **继续** 恢复。点 **停止** 或按 Esc 取消，已有可保留的未通过几何时保存为草案。鉴权失败、余额不足、配置或本地运行时异常需要先处理。SOLIDWORKS 不会因此重复派发。
+- 思考文本取自接口返回的显示字段，仅驻留当前窗口内存，展开可以查看本轮任务各次请求返回的文本。不进入对话持久化、任务数据库、复制诊断或后续规划请求。详见 [DeepSeek 思考模式](https://api-docs.deepseek.com/zh-cn/guides/thinking_mode/)。
 
 ## 如何发现缺件和错位
 
@@ -251,6 +261,8 @@ End Sub
 | `runtime/package.json`、`package-lock.json`、`build.mjs` | 依赖锁定、浏览器打包、生成摘要与许可 |
 | `src/UI/dsh-runtime.js`、`dsh.js` | 预构建运行时和 Worker 消息桥，随 EXE 部署 |
 | `src/Harness/PlanRecovery.cs` | JSON 修复、局部替换、分组进度、复核反馈与重试策略 |
+| `tests/Harness/PlacementTests.cs` | 间距反馈、回退、按 F 编号移动、局部预览和固定等待的故障注入测试 |
+| `tests/Harness/ChairProbe.cs`、`tests/preview_probe.py` | 独立办公椅预览测试及离线四视图渲染，在线请求仅在显式指定时开启 |
 | `tests/Harness/RecoveryTests.cs`、`tests/recovery_smoke.py` | 故障注入、长程恢复、可见性、暂停与取消 |
 | `src/Harness/DshSession.cs`、`src/DSH-NOTICES.txt` | 桌面端协议、超时与步骤校验，运行时清单及许可 |
 | `src/Harness/PartPlan.cs`、`PlanValidator.cs` | 设计与特征数据结构、部件依赖、轮廓、阵列和尺寸校验 |
@@ -335,6 +347,12 @@ python tests/check_scripts.py
 
 如本地已有 Chromium，可以设置环境变量 `CHROMIUM_PATH` 指向它的可执行文件。浏览器交互测试与 Windows 原生窗口测试相互独立。
 
+
+### 办公椅复现实验
+
+在仓库根目录安装测试所需的 .NET SDK、Node.js、Python Playwright 及 Chromium 后，运行 `dotnet run --project tests/Harness -- --replay-chair`，通过实际 DSH、MCP 和浏览器渲染器回放模拟响应。回放验证流程，不能衡量在线成功率。
+
+可选的 `--live-chair` 使用 DeepSeek 官方地址、预设 Flash、图片审核及同一句中文需求。它只从重定向的标准输入读一行授权密钥。请通过受保护的进程管道传入，勿将密钥放进命令参数、仓库或日志。可追加 `--high` 测试高思考强度。该实验会计费，单次最多 12 个模型请求或 12 分钟，不修改桌面端的重试策略。两种实验均不连接或派发到 SOLIDWORKS。CI 不使用真实密钥。
 
 ### 重建或检查 DSH
 

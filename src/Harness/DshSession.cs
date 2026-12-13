@@ -31,11 +31,20 @@ namespace CadAssistant
         private readonly CancellationToken cancel;
         private string original, candidate, receipt, designJson;
         private PartPlan plan, best;
+        private string bestRaw;
         private readonly PreviewReview reviewer;
         private TaskCompletionSource<string> image;
         private string nonce;
         private int inspections;
         private readonly PlanRecovery recovery;
+        internal const int RetryMs = 2000;
+        private bool revisionPending;
+        internal Action<PartPlan,string> PreviewChanged { get; set; }
+        private void Show(PartPlan partial, string label)
+        {
+            if (partial != null && partial.BodyCount > 0 && !cancel.IsCancellationRequested)
+                PreviewChanged?.Invoke(partial,label);
+        }
         private TaskCompletionSource<bool> gate;
         private readonly Func<int,CancellationToken,Task> wait;
         internal PartPlan StoppedDraft()
@@ -69,12 +78,10 @@ namespace CadAssistant
                 cancel.ThrowIfCancellationRequested();
             }
         }
-        private async Task Backoff(int n)
+        private async Task WaitToRevise()
         {
-            if (n < 2) return;
-            int seconds = Math.Min(120, 2 << Math.Min(6,n-2));
-            progress("连续修订中 · " + seconds + " 秒后继续，可暂停或停止 · 后续请求可能计费");
-            await wait(seconds*1000, cancel);
+            progress("连续修订中 · 2 秒后继续，可暂停或停止");
+            await wait(RetryMs, cancel);
         }
         private string[] restore;
         internal string Phase { get; private set; } = "启动与 MCP 握手";
@@ -121,10 +128,10 @@ namespace CadAssistant
             return Accept(best);
         }
         private McpClient mcp;
-        private int sequence, rounds, queries, corrections;
+        private int sequence, rounds, queries;
         private bool handling, preview, submitted;
         internal DshSession(Action<string, object> send, Action<string> progress, Func<string, string, CancellationToken, Task<string>> ask, CancellationToken cancel, PreviewReview reviewer = null, Func<int,CancellationToken,Task> delay = null)
-        { recovery = new PlanRecovery(progress); wait = delay ?? Task.Delay; this.reviewer = reviewer ?? new PreviewReview("local", null); this.send = send; this.progress = progress; this.ask = ask ?? throw Fault(); this.cancel = cancel; }
+        { recovery = new PlanRecovery(progress, Show); wait = delay ?? Task.Delay; this.reviewer = reviewer ?? new PreviewReview("local", null); this.send = send; this.progress = progress; this.ask = ask ?? throw Fault(); this.cancel = cancel; }
         internal async Task<PartPlan> Plan(string text, bool onlyPreview, string model, string feedback = null, PartPlan prior = null)
         {
             cancel.ThrowIfCancellationRequested();
@@ -209,7 +216,7 @@ namespace CadAssistant
                         return new { candidate };
                     }
                     Phase = Heading + " · 请求 " + (rounds + 1);
-                    await Backoff(Math.Max(corrections / 2, recovery.Stalls));
+                    if (revisionPending) { revisionPending = false; await WaitToRevise(); }
                     await Checkpoint();
                     rounds++;
                     if (string.IsNullOrWhiteSpace(r.instruction) || r.instruction.Length > 230000)
@@ -272,31 +279,39 @@ namespace CadAssistant
                         if (PlanValidator.Text(PlanValidator.Parse(verdict), "hash") != check) throw Fault();
 
                         progress("MCP · plan.validate · " + validated.steps.Length + " 步，预计 " + validated.BodyCount + " 个实体 · 编译摘要一致");
-                        int retries = 0;
+                        Show(validated, "方案 " + (inspections + 1) + " · 待复核");
                         do
                         {
                             await Checkpoint();
                             Phase = "几何复核 · 第 " + (++inspections) + " 轮";
                             validated.review = await reviewer.Check(original, validated, raw, inspections, () => Capture(validated), progress, cancel);
                             if (!validated.review.Retry) break;
-                            if (best == null) best = validated;
+                            if (best == null) { best = validated; bestRaw = raw; }
                             progress("复核响应不完整 · 保留几何，重新检查");
-                            await Backoff(++retries);
+                            await WaitToRevise();
                         } while (true);
                         await Checkpoint();
                         var audit = validated.review;
                         if (!audit.blocked) return Accept(validated);
-                        if (best == null || (!audit.Interrupted && (audit.LocalDefects < best.review.LocalDefects ||
-                           (audit.LocalDefects == best.review.LocalDefects && audit.issues.Length <= best.review.issues.Length)))) best = validated;
+                        if (best == null || (!audit.Interrupted && (best.review.Interrupted || audit.LocalDefects < best.review.LocalDefects ||
+                           (audit.LocalDefects == best.review.LocalDefects && audit.issues.Length <= best.review.issues.Length))))
+                        { best = validated; bestRaw = raw; }
                         best.review.history = audit.history;
                         if (audit.Interrupted) return Draft("复核中断，未放行脚本。" + (best == validated ? "" : audit.issues.Last()));
-                        corrections++;
-                        var phaseFeedback = "请修正所有下列问题，保留已正确的尺寸和构件。\n" + string.Join("\n", audit.issues);
-                        recovery.Reviewed(raw,phaseFeedback);
+                        revisionPending = true;
+                        if (best != validated)
+                        {
+                            progress("本轮新增问题 · 已回到缺陷较少的第 " + best.review.round + " 轮方案继续修订");
+                            Show(best,"回退草案 · 第 " + best.review.round + " 轮");
+                        }
+                        var phaseFeedback = "请修正下列问题，保留已正确的尺寸和构件。\n" + string.Join("\n", best.review.issues);
+                        if (best != validated) phaseFeedback += "\n上一轮改动已撤销，避免再次引入此问题：" + audit.issues.First();
+                        recovery.Reviewed(bestRaw,phaseFeedback,best,PartScript.Hash(CadTasks.GeometryKey(validated)));
                         return recovery.Feedback(phaseFeedback, false);
                     }
                     catch (PlanIssue e) { reason = e.Message; }
                     if (restore != null) throw new InvalidOperationException("历史方案不能直接载入，请重新生成。" + reason);
+                    revisionPending = true;
                     progress("MCP · 校验未通过 · " + reason);
                     return recovery.Feedback(reason);
                 case "skills" when designJson != null && plan == null && candidate == null:

@@ -201,6 +201,11 @@ namespace CadAssistant
             Directory.CreateDirectory(root);
             try
             {
+                if (args.Length >= 1 && (args[0]=="--live-chair" || args[0]=="--replay-chair"))
+                {
+                    await ChairProbe.Run(root,args[0]=="--live-chair",args.Contains("--high"));
+                    return;
+                }
                 Basics(root);MultiBody();await Planner(root);await ReviewTests.RunAll(root);await RecoveryTests.RunAll();await Flow(root);
                 if(args.Length==2 && args[0]=="--fixtures") {
                     Directory.CreateDirectory(args[1]);

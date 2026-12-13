@@ -1,5 +1,7 @@
 """Exercise transient model-detail rendering, privacy and controls using the WebView bridge."""
 import os
+import json
+from pathlib import Path
 from playwright.sync_api import sync_playwright, expect
 from settings_smoke import FAKE_BRIDGE, UI
 
@@ -12,6 +14,9 @@ bridge = FAKE_BRIDGE.replace('hasKey:false','hasKey:true').replace("case 'permis
         if(op==='cad.cancel')receive('settings',{id:window.jobId,error:'用户停止'});
         result=true;break;
       case 'permission.read':""")
+
+output=Path(__file__).parents[1]/'artifacts/harness'
+features=json.loads((output/'chair-check.json').read_text(encoding='utf-8-sig'))['after']
 
 with sync_playwright() as pw:
     browser=pw.chromium.launch(executable_path=os.environ.get("CHROMIUM_PATH") or None,args=['--disable-gpu'])
@@ -32,17 +37,47 @@ with sync_playwright() as pw:
           receive('cadThinking',{id:jobId+1,round:1,label:'wrong',text:'stale'});
           receive('cadThinking',{id:jobId,round:1,label:'需求分解',text:'fixture-a <b>markup</b>'});
         }""")
+        expect(el('.current-result')).to_contain_text('需求分解')
+        page.evaluate('''features=>{
+           receive('cadGeometry',{id:jobId+1,features,parts:5,total:5,bodies:17,label:'wrong'});
+           receive('cadProgress',{id:jobId,line:'分段校验通过 · 座面 · 3/5'});
+           receive('cadGeometry',{id:jobId,features:features.slice(0,12),parts:3,total:5,bodies:12,label:'分部件草案 · 座面已加入'});
+           receive('cadProgress',{id:jobId,line:'连续修订中 · 2 秒后继续，可暂停或停止'});
+        }''',features)
+        expect(el('.current-result')).to_contain_text('座面')
+        expect(el('.live-stage')).to_contain_text('3/5')
+        expect(el('.live-scene canvas')).to_be_visible()
+        expect(el('.thinking-scroll')).not_to_be_visible()
+        page.wait_for_function("document.querySelector('.live-scene canvas').toDataURL().length>2000")
+        before=el('.live-scene canvas').evaluate("c=>c.toDataURL()")
+        page.evaluate('''features=>{
+           receive('cadProgress',{id:jobId,line:'请求 5 · 几何复核'});
+           receive('cadGeometry',{id:jobId,features,parts:5,total:5,bodies:17,label:'方案 2 · 待复核'});
+           receive('cadProgress',{id:jobId,line:'第 2 轮 · 17 个实体 · 1 组空间连通区域'});
+           receive('cadProgress',{id:jobId,line:'模型正在复核四视图与部件关系'});
+        }''',features)
+        expect(el('.current-result')).to_contain_text('17 个实体')
+        expect(el('.live-stage')).to_contain_text('5/5')
+        page.wait_for_function("before=>document.querySelector('.live-scene canvas').toDataURL()!==before",arg=before)
+        page.screenshot(path=output/('progress-'+str(width)+'.png'))
         panel.locator('summary').click()
         expect(el('.thinking-scroll')).to_contain_text('fixture-a <b>markup</b>')
         expect(el('.thinking-scroll')).not_to_contain_text('stale')
         page.evaluate("""()=>{
           receive('cadProgress',{id:jobId,line:'已加载 task-recovery'});
-          receive('cadProgress',{id:jobId,line:'请求 2 · 特征规划'});
+          receive('cadProgress',{id:jobId,line:'请求 6 · 特征规划'});
           receive('cadThinking',{id:jobId,round:2,label:'特征规划',text:'fixture-b'});
+          receive('cadThinking',{id:jobId,round:2,label:'特征规划',append:true,text:'-append'});
         }""")
         expect(el('.thinking-scroll')).to_be_visible()
         expect(panel).to_contain_text('task-recovery')
-        expect(panel).to_contain_text('fixture-b')
+        expect(panel).to_contain_text('fixture-b-append')
+        page.evaluate('''()=>{
+          for(let n=3;n<=16;n++)receive('cadThinking',{id:jobId,round:n,label:'测试',text:'fixture-'+n});
+        }''')
+        expect(el('.thinking-scroll section')).to_have_count(16)
+        expect(panel).to_contain_text('fixture-a')
+        expect(panel).to_contain_text('fixture-16')
         page.get_by_text('暂停',exact=True).click()
         expect(el('.job-progress')).to_contain_text('已暂停')
         page.get_by_text('继续',exact=True).click()
@@ -50,6 +85,7 @@ with sync_playwright() as pw:
         assert page.evaluate("document.body.scrollWidth<=window.innerWidth")
         page.get_by_text('停止',exact=True).click()
         expect(el('.chat-error')).to_contain_text('用户停止')
+        expect(el('.live-scene canvas')).to_have_count(0)
         assert page.evaluate("events.slice(-3).join(',')==='cad.pause,cad.resume,cad.cancel'")
         assert not page.evaluate("JSON.stringify(localStorage).includes('fixture-')")
         assert not errors,errors

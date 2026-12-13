@@ -37,7 +37,7 @@ namespace CadAssistant
             chat = new ChatController(directory, send, transport);
             settings = store; sw = bridge; dialogs = parent; reply = send; permissions = policy;
         }
-        private static string GeometryKey(PartPlan p)
+        internal static string GeometryKey(PartPlan p)
         {
             // IDs, colours and labels may change without fixing a failed shape.
             return new JavaScriptSerializer().Serialize(p.steps.Select(s => new
@@ -153,7 +153,6 @@ namespace CadAssistant
                         };
                         Func<string, string, string, CancellationToken, Task<string>> invoke = async (rules, prompt, image, ct) =>
                         {
-                            int failures = 0;
                             var owner = session;
                             while (true)
                             {
@@ -163,7 +162,7 @@ namespace CadAssistant
                                 int ticketId = id;
                                 var detail = new System.Text.StringBuilder();
                                 var timer = System.Diagnostics.Stopwatch.StartNew();
-                                int sent = 0;
+                                int sent = 0, visible = 0;
                                 // Hold back a partial key across SSE boundaries. Only transient WebView
                                 // events can receive the provider's display field, never the task log.
                                 Action<bool> publish = final =>
@@ -175,7 +174,14 @@ namespace CadAssistant
                                     if (value.Contains(profile.key)) return;
                                     value = System.Text.RegularExpressions.Regex.Replace(value.Substring(0,len),
                                         @"(?i)(?<![a-z0-9_])(?:sk-|Bearer\s+)[\w.-]+|data:image/\S+|https?://\S+", "[已隐藏]");
-                                    reply("cadThinking",new { id=ticketId, round, label, text=value });
+                                    while (visible < value.Length)
+                                    {
+                                        int end = Math.Min(visible + 16000, value.Length);
+                                        if (char.IsHighSurrogate(value[end-1])) end--;
+                                        if (end == visible) break;
+                                        reply("cadThinking",new { id=ticketId, round, label, append=visible>0, text=value.Substring(visible,end-visible) });
+                                        visible=end;
+                                    }
                                     sent=len; timer.Restart();
                                 };
                                 trace("请求 " + round + " · " + label);
@@ -186,8 +192,8 @@ namespace CadAssistant
                                     {
                                         return await chat.AskPlan(profile, rules, prompt, call.Token, image, chunk =>
                                         {
-                                            if (detail.Length >= 32000) return;
-                                            detail.Append(chunk,0,Math.Min(chunk.Length,32000-detail.Length)); publish(false);
+                                            detail.Append(chunk);
+                                            publish(false);
                                         });
                                     }
                                     catch (Exception) when (ct.IsCancellationRequested) { throw new OperationCanceledException(ct); }
@@ -197,13 +203,18 @@ namespace CadAssistant
                                     { trace("模型连接中断，检查网络后将自动重试"); }
                                     finally { publish(true); }
                                 }
-                                var seconds = Math.Min(120, 5 << Math.Min(5, failures++));
-                                trace("暂时无法连接 · " + seconds + " 秒后重试当前请求，可暂停或停止");
-                                await Task.Delay(seconds * 1000,ct);
+                                trace("暂时无法连接 · 2 秒后重试当前请求，可暂停或停止");
+                                await Task.Delay(DshSession.RetryMs,ct);
                             }
                         };
                         session = new DshSession(reply, trace,
                             (rules, prompt, ct) => invoke(rules, prompt, null, ct), cancel.Token, new PreviewReview(PreviewReview.Mode(profile), invoke));
+                        session.PreviewChanged = (p, label) =>
+                        {
+                            if (disposed || cancel.IsCancellationRequested || request != id) return;
+                            reply("cadGeometry", new { id, label, features = p.steps, bodies = p.BodyCount,
+                                parts = p.steps.Where(s=>s.op!="cut").Select(s=>s.part).Distinct().Count(), total = p.design.parts.Length });
+                        };
                         try { job.plan = await session.Plan(text, mode == "preview", profile.options.modelId, revisionNote, priorPreview); }
                         catch (Exception) when (cancel.IsCancellationRequested && cancelledByUser)
                         {

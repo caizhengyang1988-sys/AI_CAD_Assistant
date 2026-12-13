@@ -63,7 +63,7 @@ namespace CadAssistant
             var aircraft=Tests.Fixture("airliner");
             var items=PlanValidator.List(PlanValidator.Parse(Sample("airliner","geometry")),"steps");
             worker=new WorkerFixture();n=0;
-            int delayed=0;
+            int delayed=0,previews=0;
             session=new DshSession(worker.Send,_=>{},(s,t,ct)=>{
                 n++;
                 if(n==1)return Task.FromResult(Sample("airliner","design"));
@@ -73,9 +73,10 @@ namespace CadAssistant
                 var id=aircraft.design.parts[i].id;
                 Check(s.Contains("分部件模式") && s.Contains("仅返回 "+id),"segmentation");
                 return Task.FromResult(Json(new{steps=items.Where(x=>ChatProtocol.Text(x,"part")==id).ToArray()}));
-            },CancellationToken.None,null,(ms,ct)=>{delayed++;return Task.CompletedTask;});
+            },CancellationToken.None,null,(ms,ct)=>{Check(ms==2000,"retry interval");delayed++;return Task.CompletedTask;});
+            session.PreviewChanged=(p,label)=>{Check(p.BodyCount>0,"visible preview");previews++;};
             plan=await worker.Pump(session.Plan("民航客机",true,"test"),session.Receive);
-            Check(delayed>0 && n==25+aircraft.design.parts.Length && plan.BodyCount==aircraft.BodyCount,"recovery past 22 turns");
+            Check(previews==aircraft.design.parts.Length && delayed==24 && n==25+aircraft.design.parts.Length && plan.BodyCount==aircraft.BodyCount,"recovery past 22 turns");
             using(var stop=new CancellationTokenSource()){
                 worker=new WorkerFixture();n=0;
                 DshSession held=null;
@@ -104,6 +105,7 @@ namespace CadAssistant
                 var body=await req.Content.ReadAsStringAsync();
                 Check(body.Contains("json_object")==(instruction!=null),"structured output restricted to planner");
             }
+            await PlacementTests.Run();
             Console.WriteLine("PASS param graph, JSON repair, rotation, positions, repeated tail, step patch, segmented >22 rounds, pause, resume, stop and JSON mode");
         }
     }

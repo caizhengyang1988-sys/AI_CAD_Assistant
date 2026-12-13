@@ -77,7 +77,7 @@ namespace CadAssistant
                 StandardOutputEncoding = utf8
             });
             input = new StreamWriter(child.StandardInput.BaseStream, utf8) { AutoFlush = true };
-            await Request("initialize", new { protocolVersion = "2025-06-18", capabilities = new { }, clientInfo = new { name = "cad-desktop", version = "0.9.0" } });
+            await Request("initialize", new { protocolVersion = "2025-06-18", capabilities = new { }, clientInfo = new { name = "cad-desktop", version = "0.10.0" } });
             input.WriteLine(json.Serialize(new { jsonrpc = "2.0", method = "notifications/initialized" }));
             var list = await Request("tools/list", new { });
             var entries = ChatProtocol.Items(ChatProtocol.Get(list, "tools")).Select(x => ChatProtocol.Text(x, "name"));
