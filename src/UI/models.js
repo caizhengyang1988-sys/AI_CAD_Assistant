@@ -129,12 +129,12 @@ window.Models = (() => {
     for (const [name,control] of Object.entries(fields)) {
       const input = $(control), value = profile.options[name] ?? defaults[name];
       if (input.type === 'checkbox') input.checked = !!value;
-      else input.value = value ?? '';
+      else input.value = name==='auth' && value==='none' ? 'auto' : value ?? '';
     }
     choose(profile.options.icon);
     showIcons(false);
     $('api-url').value = profile.endpoint;
-    $('api-key').placeholder = profile.hasKey ? '留空保留已保存的密钥' : '输入密钥，无鉴权可留空';
+    $('api-key').placeholder = profile.hasKey ? '留空保留已保存的密钥' : '输入 API Key';
     $('api-key').value = '';
     $('api-delete-row').hidden = !profile.hasKey;
     $('api-delete').checked = false;
@@ -169,8 +169,6 @@ window.Models = (() => {
     const key = $('api-key').value.trim(), deleteKey = $('api-delete').checked;
     if (!options.name || !options.modelId || /\s/.test(options.modelId)) throw new Error('请填写显示名称及不含空格的模型 ID。');
     if (!previewUrl()) throw new Error('请填写 HTTP(S) 地址，不要包含账号、密码或查询参数。');
-    if (options.auth === 'none' && key)
-      throw new Error('当前已选择不发送密钥，请清空新密钥或更改鉴权方式。');
     if (profile.hasKey && profile.endpoint !== endpoint && !deleteKey && !key)
       throw new Error('更换地址时，请重新输入密钥或勾选删除原密钥。');
     if (options.protocol !== 'chat') options.thinking = 'default';
@@ -186,11 +184,12 @@ window.Models = (() => {
     if (probe) { probe.abort(); return; }
     try {
       const draft = values();
+      if(draft.deleteKey || !(draft.key || profile.hasKey))throw Error('大模型的 API 地址和 Key 尚未配置。');
       probe = new AbortController();
       lock();
       feedback('正在向所选服务发送测试消息…');
       const ms = await ChatTransport.run({probe:draft},probe.signal);
-      feedback('连接成功，已收到模型回复 · ' + ms + ' ms。' + (draft.options.auth === 'none' ? '本次未发送密钥。' : ''),'success');
+      feedback('连接成功，已收到模型回复 · ' + ms + ' ms。','success');
     } catch (e) { feedback(e.message,'error'); }
     finally { probe = null; lock(); }
   }

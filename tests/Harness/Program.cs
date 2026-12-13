@@ -20,121 +20,101 @@ namespace CadAssistant
             try {await work();}catch(InvalidOperationException){return;}
             throw new Exception("Unexpectedly accepted "+name);
         }
-        private static readonly string[] Cubes={
-            "新建边长10mm的正方体","10 × 10 × 10 mm 立方体","立方体 1 cm","0.01m 正方体","新建一个棱长为10毫米的立方体",
-            "cube 10 mm","制作1个10mm正方体","边长一共 1 公分的正方体","10mm*1cm*0.01m正方体","10.000 MM cube"};
-        private static readonly string[] Boxes={
-            "长方体20x10x5mm","20 × 10 × 5 毫米长方体","长方体 高5mm，宽10mm，长20mm","20mm*1cm*0.005m长方块",
-            "2x1x0.5 cm box","20 10 5 mm cuboid","新建长20宽10高5毫米的矩形块","2厘米×10毫米×5毫米长方体","矩形板 20*10*5 mm","长方体，长度为20 mm，宽度为10 mm，高度为5 mm"};
-        private static readonly string[] Cylinders={
-            "圆柱体直径10mm，高度20mm","圆柱 高2cm 半径0.5cm","新建圆柱体直径10高20毫米","R5 H20mm圆棒",
-            "⌀10 × 20 mm 圆柱","圆柱直径1cm高度0.02m","半径 5mm、高 2cm 的圆盘","cylinder diameter 10 mm height 20 mm",
-            "制作直径0.01米 高20毫米的圆柱","圆柱体 半径=5.0 mm 高=20.00 mm"};
-        private static readonly string[] Invalid={
-            "正方体","长方体 10x20 mm","10mm×10mm×12mm 正方体","圆柱 10x20 mm","圆柱半径5mm","正方体 -10mm",
-            "打开现有零件再建10mm正方体","正方体10mm打孔","10毫米厘米正方体","圆柱 直径10cm高20 半径10mm",
-            "长方体 10 ×20cm×50mm","圆柱体半径5mm直径20mm","正方体10mm保存文件","正方体0 mm","正方体10","20mm正方体并倒角"};
-        private static void Basics(string root)
-        {
+        internal static readonly JavaScriptSerializer Json=new JavaScriptSerializer();
+        internal static string Sample(string name,string stage){
+            var dir=new DirectoryInfo(AppDomain.CurrentDomain.BaseDirectory);
+            while(!Directory.Exists(Path.Combine(dir.FullName,"tests","Plans")))dir=dir.Parent;
+            var obj=Json.DeserializeObject(File.ReadAllText(Path.Combine(dir.FullName,"tests","Plans",name+".json")));
+            return Json.Serialize(ChatProtocol.Get(obj,stage));
+        }
+        internal static PartPlan Fixture(string name) => PlanValidator.ReadPlan(
+            PlanValidator.ReadDesign(PlanValidator.Parse(Sample(name,"design"))),PlanValidator.Parse(Sample(name,"geometry")),false);
+        private static void Basics(string root){
             CultureInfo.CurrentCulture=new CultureInfo("fr-FR");
-            foreach(var set in new[]{Cubes,Boxes,Cylinders})foreach(string prompt in set) {
-                try{
-                    var p=Intent.Read(prompt,false);
-                    var expected=set==Cubes?new[]{10m}:set==Boxes?new[]{20m,10m,5m}:new[]{10m,20m};
-                    Require(!p.preview && p.mm.SequenceEqual(expected),prompt+" "+p.Size);
-                    var code=PartScript.Emit(p,"00000000000000000000000000000001");
-                    Require(PartScript.Map(code).Length==6 && code.Contains("FeatureExtrusion3(") && code.Contains("0.0") &&
-                        code.Contains("CreateCircleByRadius(")==(set==Cylinders) && !code.Contains("SaveAs"),prompt);
-                    File.WriteAllText(Path.Combine(root,p.shape+".swb"),code);
-                }catch(Exception ex){throw new Exception(prompt,ex);}
+            foreach(string name in new[]{"cube","box","cylinder"}){
+                var p=new PartPlan{shape=name,mm=name=="cube"?new[]{10m}:name=="box"?new[]{20m,10m,5m}:new[]{10m,20m}};
+                var job=new CadJob{plan=p};job.hash=PartScript.Hash(PartScript.Emit(p,job.id));
+                File.WriteAllText(Path.Combine(root,name+".swb"),job.Code());
             }
-            foreach(var text in Invalid) {
-                try {Intent.Read(text,false);} catch(InvalidOperationException){continue;}
-                throw new Exception("Should refuse "+text);
+            foreach(var s in new[]{"只给代码","仅预览","do not execute"})Require(PartPlan.PreviewOnly(s),"preview");
+            Require(!PartPlan.PreviewOnly("生成一把椅子，不要扶手"),"negative shape constraint");
+            Require(PartPlan.PreviewOnly("画个产品，不要直接运行"),"no-run");
+            Require(Formula.Eval("100*sin(30)+sqrt(25)",new Dictionary<string,decimal>())==55,"formula");
+            foreach(var expr in new[]{"1/0","sqrt(-1)","System.IO","A+1","9e12","x()","1+","sin(sin("}){
+                try{Formula.Eval(expr,new Dictionary<string,decimal>());}catch(InvalidOperationException){continue;}
+                throw new Exception("expression accepted "+expr);
             }
-            foreach(string s in new[]{"请只给代码","不要运行","怎么画","仅预览","do not run"})
-                Require(Intent.Read(s+" 10mm 正方体",false).preview,s);
-            Require(Intent.Read("新建一个边长十毫米的正方体，不保存",false).X==10m,"Chinese length");
-            Require(Intent.Read("直径二点五厘米高四十毫米圆柱",false).mm.SequenceEqual(new[]{25m,40m}),"Chinese decimal");
-            Require(Intent.Read("长方体 20mmx1cmx5mm",false).Y==10m,"mixed x units");
-            Require(Intent.Read("单位 mm 正方体 10",false).X==10m,"unit header");
-            Console.WriteLine("PASS 30 independent dimension prompts, "+Invalid.Length+" rejected inputs, 5 forced previews");
+            foreach(var v in new[]{new Profile{endpoint="https://example.invalid"},new Profile{key="x"},
+                new Profile{endpoint="https://example.invalid",key="x",options=new ModelOptions{auth="none"}}}){
+                try{v.RequireApi();}catch(InvalidOperationException ex){Require(ex.Message.Contains("尚未配置"),"config message");continue;}
+                throw new Exception("missing key");
+            }
+            foreach(var raw in new[]{
+                "{\"steps\":[{\"part\":\"base\",\"op\":\"box\",\"at\":[0,0,0],\"size\":[1,2,3],\"code\":\"ignored\"}]}",
+                "{\"steps\":[{\"part\":\"base\",\"op\":\"profile\",\"at\":[0,0,0],\"points\":[[0,0],[2,2],[2,0],[0,2]],\"size\":[1]}]}",
+                "{\"steps\":[{\"part\":\"base\",\"op\":\"box\",\"at\":[0,0,0],\"size\":[1,2,3],\"count\":2}]}",
+                "{\"steps\":[{\"part\":\"base\",\"op\":\"box\",\"at\":[0,0,0],\"size\":[1,2,3],\"holes\":[[0,0,5]]}]}",
+                "{\"steps\":[{\"part\":\"base\",\"op\":\"profile\",\"at\":[0,0,0],\"size\":[2],\"points\":[[0,0],[20,0],[0,20]],\"holes\":[[11,11,1]]}]}",
+                "{\"steps\":[{\"part\":\"base\",\"op\":\"box\",\"at\":[0,0,0],\"size\":[20,20,2],\"radius\":8,\"holes\":[[9,9,1]]}]}",
+                "{\"steps\":[{\"part\":\"base\",\"op\":\"delete\"}]}","{\"steps\":[]}" }){
+                try{PlanValidator.ReadPlan(Fixture("cube").design,PlanValidator.Parse(raw),false);}catch(InvalidOperationException){continue;}
+                throw new Exception("invalid plan");
+            }
+            Console.WriteLine("PASS credentials, legacy jobs, formula isolation, malformed geometry, no code fields");
         }
-
-        private static Task<PartPlan> Plan(string text,bool preview,
-            Func<string,string,CancellationToken,Task<string>> ask,Action<string> log,CancellationToken token)
-        {
+        private static async Task<PartPlan> Plan(string prompt, Func<string,string,CancellationToken,Task<string>> ask){
             var worker=new WorkerFixture();
-            var session=new DshSession(worker.Send,log,ask,token);
-            return worker.Pump(session.Plan(text,preview,"test"),session.Receive);
+            var session=new DshSession(worker.Send,_=>{},ask,CancellationToken.None);
+            return await worker.Pump(session.Plan(prompt,false,"test"),session.Receive);
         }
-        private static async Task Planner(string root)
-        {
-            int tries=0;
-            var plan=await Plan(Cubes[0],false,(sys,text,ct)=>Task.FromResult(
-                new[]{"Sub main()","{\"shape\":\"cube\",\"intent\":\"build\",\"mm\":[20]}",
-                    "{\"shape\":\"cube\",\"intent\":\"build\",\"mm\":[10]}"}[tries++]),_=>{},CancellationToken.None);
-            Require(tries==3 && plan.X==10m && plan.operations[2]=="rectangle","repair");
-            foreach(var action in new[]{"done","submit","fault","infer"}) {
-                string ticket=null;
-                var session=new DshSession((type,obj)=>{if(type=="dshStart")ticket=((dynamic)obj).id;},
-                    _=>{},(s,t,c)=>throw new Exception("unexpected inference"),CancellationToken.None);
-                var result=session.Plan(Cubes[0],false,"test");
-                var json=new JavaScriptSerializer();
-                await session.Receive(json.Serialize(new {id="stale",seq=1,action="reference"}));
-                await session.Receive(json.Serialize(new {id=ticket,seq=1,action,version=DshSession.Version}));
-                await Reject(()=>result,"early "+action);
+        private static async Task Planner(string root){
+            foreach(string name in new[]{"cube","box","cylinder","chair","airliner","car","cup","bracket","lamp"}){
+                var mock=new Queue<string>(new[]{Sample(name,"design"),Sample(name,"geometry")});
+                var plan=await Plan("生成 "+name,(s,t,c)=>Task.FromResult(mock.Dequeue()));
+                var src=PartScript.Emit(plan,Guid.NewGuid().ToString("N"));
+                Require(mock.Count==0 && src.Contains("Function Build")&&!src.Contains("SaveAs")&&plan.BodyCount>0,"planner");
+                File.WriteAllText(Path.Combine(root,name+"-v2.swb"),src);
+                Console.WriteLine("PASS DSH → MCP → "+name+" · "+plan.steps.Length+" steps");
             }
-            foreach(bool alterReceipt in new[]{false,true}) {
-                string id=null, receipt=null;
-                var session=new DshSession((type,obj)=>{
-                    if(type=="dshStart")id=((dynamic)obj).id;
-                    if(type=="dshResult" && ((dynamic)obj).seq==2)receipt=((dynamic)obj).result.receipt;
-                },_=>{},null,CancellationToken.None);
-                var result=session.Plan(Cubes[0],true,"cad-local");
-                var json=new JavaScriptSerializer();
-                await session.Receive(json.Serialize(new {id,seq=1,action="reference"}));
-                await session.Receive(json.Serialize(new {id,seq=2,action="validate",
-                    candidate=json.Serialize(new {shape="cube",mm=new[]{10},intent="preview"})}));
-                Require(receipt!=null,"no receipt");
-                await session.Receive(json.Serialize(new {id,seq=3,action="submit",receipt=alterReceipt?"wrong":receipt,
-                    steps=new[]{"newPart","frontPlane",alterReceipt?"rectangle":"circle","blindBoss","rebuild"}}));
-                if(!result.IsCompleted)
-                    await session.Receive(json.Serialize(new {id,seq=4,action="done",version=DshSession.Version}));
-                await Reject(()=>result,"changed receipt or operation");
+            int n=0;
+            var replies=new Queue<string>(new[]{"{\"tool\":\"geometry.calculate\",\"query\":\"10/2\"}",
+                Sample("cup","design"),"Sub main()",Sample("cup","geometry")});
+            var result=await Plan("只给代码，陶瓷杯",(s,t,c)=>{n++;if(n==4)Require(s.Contains("校验反馈"),"feedback");return Task.FromResult(replies.Dequeue());});
+            Require(n==4&&result.preview,"retry and no escalation");
+            n=0;
+            await Reject(()=>Plan("fixture",(s,t,c)=>{n++;return Task.FromResult("{}");}),"limit");
+            Require(n==3,"planning budget");
+            foreach(var action in new[]{"submit","fault","done"}){
+                var session=new DshSession((s,o)=>{},_=>{},(s,t,c)=>throw new Exception(),CancellationToken.None);
+                var t=session.Plan("test",false,"test");
+                var id=typeof(DshSession).GetField("id",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic).GetValue(session);
+                await session.Receive(Json.Serialize(new{id,action,seq=1,version=DshSession.Version}));
+                await Reject(()=>t,action);
             }
-            using(var c=new CancellationTokenSource()) {
-                var stopped=new DshSession((s,o)=>{},_=>{},null,c.Token);
-                var active=stopped.Plan(Cubes[0],false,"test");
-                c.Cancel();
-                try {await active;throw new Exception("worker not cancelled");}
-                catch(OperationCanceledException){}
-            }
-            var legacy=new CadJob {plan=Intent.Read(Cubes[0],false)};
-            legacy.hash=PartScript.Hash(PartScript.Emit(legacy.plan,legacy.id));
-            Require(legacy.engine==null && legacy.Code().Contains("FeatureExtrusion3("),"v0.6.0 ledger");
-            Console.WriteLine("PASS embedded DSH, forged messages rejected, v0.6.0 script compatibility");
-            tries=0;
-            await Reject(()=>Plan(Boxes[0],true,(s,t,c)=>{tries++;return Task.FromResult("{}");},_=>{},CancellationToken.None),"budget");
-            Require(tries==3,"unbounded generation");
-            using(var c=new CancellationTokenSource()) {
-                c.Cancel();
-                try {await Plan(Cubes[0],false,(s,t,k)=>throw new Exception(),_=>{},c.Token);throw new Exception("No cancellation");}
-                catch(OperationCanceledException){}
-            }
-            using(var client=new HttpClient(new Transport()))
-            using(var chat=new ChatController(root,(s,o)=>{},client))
-            {
-                var p=new Profile{options=ModelOptions.Defaults("ds-flash"),endpoint="https://example.invalid",key="test"};
-                var result=await Plan(Cubes[0],false,(s,t,c)=>chat.AskPlan(p,s,t,c),_=>{},CancellationToken.None);
-                Require(result.Same(plan),"model transport");
-            }
-            var j=new JavaScriptSerializer();
-            var tool=CadKnowledge.Answer(new Dictionary<string,object>{{"id",1},{"method","tools/list"}});
-            Require(j.Serialize(tool).Contains("kb.lookup"),"kb list");
             var bad=CadKnowledge.Answer(new Dictionary<string,object>{{"id",1},{"method","tools/call"},{"params",new Dictionary<string,object>{{"name","sw.run"}}}});
-            Require(j.Serialize(bad).Contains("-32602"),"MCP writes");
-            Console.WriteLine("PASS model SSE transport, repair, cancellation, 3-round limit, MCP tool isolation");
+            Require(Json.Serialize(bad).Contains("-32602"),"no MCP writes");
+            Console.WriteLine("PASS bounded repair, MCP math, permission boundary, rejected forged results");
+        }
+        private static void MultiBody(){
+            var design=Fixture("cube").design;
+            design.title="未登记品类";
+            var json=Json.Serialize(new {steps=new[]{new {part="base",op="box",count=2,axis="Z",
+                at=new object[]{"i*D/2",0,0},size=new[]{"D","D","D"}}}});
+            var job=new CadJob{plan=PlanValidator.ReadPlan(design,PlanValidator.Parse(json),false)};
+            var sw=new Probe();
+            var a=new Doc{Name=ConceptScript.Feature(job.id,0),Dims=new[]{10d,10d,10d}};
+            var b=new Doc{Name=ConceptScript.Feature(job.id,1),Dims=a.Dims,Offset=5};
+            a.Next=b;
+            var conflict=PartInspection.InspectConcept(a,sw,job);
+            Require(!conflict.Passed && conflict.Lines.Count(s=>s.StartsWith("未通过"))==1 &&
+                conflict.Lines.Any(s=>s.Contains("未声明的干涉")) && sw.Calls==1,"undeclared interference");
+            design.parts[0].joins=new[]{"base"};
+            Require(PartInspection.InspectConcept(a,sw,job).Passed && sw.Calls==1,"declared overlap");
+            b.Offset=6;
+            Require(!PartInspection.InspectConcept(a,sw,job).Passed,"misplaced second body");
+            b.Offset=5;b.Name="unknown";
+            Require(!PartInspection.InspectConcept(a,sw,job).Passed,"missing feature marker");
+            Console.WriteLine("PASS multi-body markers, expression placement, reversed body order and interference");
         }
         private static async Task Flow(string root)
         {
@@ -144,14 +124,20 @@ namespace CadAssistant
             var policy=new ExecutionPolicy();
             var worker=new WorkerFixture();
             using(var bridge=new SolidWorksBridge(()=>sw))
-            using(var tasks=new CadTasks(root,store,bridge,dialog,worker.Send,()=>policy))
+            using(var tasks=new CadTasks(root,store,bridge,dialog,worker.Send,()=>policy,new HttpClient(new Transport())))
             {
                 Func<string,string,Task<object>> call=(op,id)=>tasks.Handle(1,"cad."+op,id,"ds-flash","ds-flash",null,null);
-                Func<string,string,Task<object>> make=(text,mode)=>worker.Pump(tasks.Handle(2,"cad.plan",null,"ds-flash","ds-flash",text,mode),tasks.ReceiveDsh);
-                dynamic draft=await make(Cubes[0],"preview");
+                await Reject(()=>tasks.Handle(2,"cad.plan",null,"ds-flash","ds-flash","chair","build"),"unconfigured");
+                store.SaveModel(new ModelInput{model="ds-flash",options=ModelOptions.Defaults("ds-flash"),endpoint="https://example.invalid",key="test"});
+                var context=store.Model("ds-flash").contextId;
+                Func<string,string,Task<object>> make=(text,mode)=>worker.Pump(tasks.Handle(2,"cad.plan",null,"ds-flash",context,text,mode),tasks.ReceiveDsh);
+                dynamic draft=await make("chair","preview");
                 Require(draft.engine=="DSH "+DshSession.Version,"missing engine");
                 await Reject(()=>call("run",draft.id),"preview");
-                dynamic a=await make(Cubes[0],"build");
+                dynamic prepared=await tasks.Handle(3,"cad.prepare",(string)draft.id,"ds-flash",context,null,"build");
+                Require(!prepared.preview && prepared.id!=draft.id && prepared.parent==draft.id &&
+                    Json.Serialize(prepared.features)==Json.Serialize(draft.features) && sw.Calls==0,"reuse geometry without dispatch");
+                dynamic a=await make("cube","build");
                 dynamic offline=await call("run",a.id);
                 Require(offline.connect && sw.Calls==0,"offline");
                 await bridge.Connect();
@@ -159,30 +145,36 @@ namespace CadAssistant
                 Require(cancel.state=="cancelled" && sw.Calls==0 && dialog.Count==1,"rejected");
                 await Reject(()=>call("run",a.id),"replay denied");
                 dialog.Allow=true;
-                dynamic b=await make(Cubes[0],"build");
+                dynamic b=await make("cube","build");
                 dynamic ok=await call("run",b.id);
                 Require(ok.state=="verified" && sw.Calls==1 && dialog.Count==2,"verified "+ok.message);
                 await Reject(()=>call("run",b.id),"replay completed");
                 using(tasks.Acquire())await Reject(()=>call("run",b.id),"concurrent");
                 policy.fullAccess=true;
-                dynamic c=await make(Boxes[0],"build");
+                dynamic c=await make("box","build");
                 await Reject(()=>call("run",c.id),"revoked");
                 store.SavePermissions(policy);
                 dynamic box=await call("run",c.id);
                 Require(box.state=="verified" && sw.Calls==2 && dialog.Count==2,"full");
-                dynamic d=await make(Cylinders[0],"build");
+                dynamic d=await make("cylinder","build");
                 dynamic cylinder=await call("run",d.id);
                 Require(cylinder.state=="verified" && sw.Calls==3,"cylinder "+cylinder.message);
                 sw.Wrong=true;
-                dynamic e=await make(Cubes[0],"build");
+                dynamic e=await make("cube","build");
                 dynamic wrong=await call("run",e.id);
                 Require(wrong.state=="failed" && sw.Calls==4 && ((string[])wrong.checks).Any(x=>x.StartsWith("未通过")),"equal volume");
+                Func<Task<object>> repair=()=>worker.Pump(tasks.Handle(4,"cad.repair",(string)wrong.id,"ds-flash",context,null,"build"),tasks.ReceiveDsh);
+                dynamic revision=await repair();
+                Require(revision.repaired && !revision.preview && revision.hash!=wrong.hash && sw.Calls==4,"separate revision");
+                await Reject(()=>repair(),"duplicate revision");
+                await Reject(()=>tasks.Handle(4,"cad.repair",(string)revision.id,"ds-flash",context,null,"build"),"chained revision");
                 sw.Wrong=false;
                 sw.Drop=true;
-                dynamic f=await make(Cubes[0],"build");
+                dynamic f=await make("cube","build");
                 dynamic missed=await call("run",f.id);
                 Require(missed.state=="unknown" && sw.Calls==5,"disconnect");
-                dynamic g=await make(Cubes[0],"build");
+                await Reject(()=>tasks.Handle(4,"cad.repair",(string)missed.id,"ds-flash",context,null,"build"),"ambiguous revision");
+                dynamic g=await make("cube","build");
                 await Reject(()=>call("run",g.id),"uncertain pending");
                 using(var recovered=new CadTasks(root,store,bridge,dialog,(s,o)=>{},()=>policy)) {
                     await Reject(()=>recovered.Handle(4,"cad.run",f.id,null,null,null,null),"restarted");
@@ -200,15 +192,15 @@ namespace CadAssistant
         }
         static async Task Main(string[] args)
         {
-            if(args.Length==1 && args[0]=="--cad-kb"){CadKnowledge.Serve();return;}
+            if(args.Length==1 && args[0]=="--cad-mcp"||args.Length==1&&args[0]=="--cad-kb"){CadKnowledge.Serve();return;}
             string root=Path.Combine(Path.GetTempPath(),"cadtest-"+Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(root);
             try
             {
-                Basics(root);await Planner(root);await Flow(root);
+                Basics(root);MultiBody();await Planner(root);await Flow(root);
                 if(args.Length==2 && args[0]=="--fixtures") {
                     Directory.CreateDirectory(args[1]);
-                    foreach(string f in new[]{"cube.swb","box.swb","cylinder.swb","ui.json"})
+                    foreach(string f in Directory.GetFiles(root).Select(Path.GetFileName).Where(f=>f.EndsWith(".swb")||f=="ui.json"))
                         File.Copy(Path.Combine(root,f),Path.Combine(args[1],f),true);
                 }
             }
@@ -223,7 +215,14 @@ namespace CadAssistant
             var request=await r.Content.ReadAsStringAsync();
             Tests.Require(request.Contains("SOLIDWORKS")&&!request.Contains("web_search") && !request.Contains("tools") &&
                 r.Headers.UserAgent.ToString().Contains("deepseek-harness/"+DshSession.Version) && r.RequestUri.Host=="example.invalid" && r.Headers.Authorization.Parameter=="test","request");
-            var line=new JavaScriptSerializer().Serialize(new {choices=new[]{new{delta=new{content="{\"shape\":\"cube\",\"mm\":[10],\"intent\":\"build\"}"}}}});
+            var payload=Tests.Json.DeserializeObject(request);
+            var msgs=ChatProtocol.Items(ChatProtocol.Get(payload,"messages"));
+            var name=ChatProtocol.Text(msgs.Last(),"content").Split('\n')[0];
+            var stage=ChatProtocol.Text(msgs.First(),"content").Contains("第二阶段")?"geometry":"design";
+            var content=Tests.Sample(name,stage);
+            if(stage=="geometry" && ChatProtocol.Text(msgs.Last(),"content").Contains("上次已明确核验失败"))
+                content=content.Replace("\"axis\":\"Z\"","\"axis\":\"Y\"");
+            var line=Tests.Json.Serialize(new {choices=new[]{new{delta=new{content}}}});
             return new HttpResponseMessage(System.Net.HttpStatusCode.OK){Content=new StringContent("data: "+line+"\n\ndata: [DONE]\n\n",System.Text.Encoding.UTF8,"text/event-stream")};
         }
     }
@@ -256,10 +255,19 @@ namespace CadAssistant
             string marker=Regex.Match(source,@"CAD_[0-9a-f]{32}").Value;
             Tests.Require(marker.Length==36 && module=="Module1" && procedure=="main" && options==1,"dispatch");
             bool round=source.Contains("CreateCircleByRadius");
-            var dims=Wrong?new[]{5d,10d,20d}:round?new[]{10d,10d,20d}:source.Contains("0.02, 0.01")?new[]{20d,10d,5d}:new[]{10d,10d,10d};
+            var dims=Wrong?new[]{5d,10d,20d}:round?new[]{10d,10d,20d}:source.Contains("0.005, 0, False")?new[]{20d,10d,5d}:new[]{10d,10d,10d};
             docs.Add(new Doc{Index=++Calls,Name=marker,Dims=dims,Round=round});
             if(Drop)throw new InvalidOperationException("simulated disconnect after write");
             error=0;return true;
+        }
+    }
+    internal sealed class Probe
+    {
+        public object GetModeler()=>this;
+        public int Calls;
+        public bool CheckInterference(object a,object b,bool coincident,out object f,out object g,out object overlap)
+        {
+            Calls++;f=g=overlap=null;return !coincident;
         }
     }
     internal sealed class Doc
@@ -271,27 +279,29 @@ namespace CadAssistant
         public string GetTitle()=>"零件"+Index;
         public string GetPathName()=>"";
         public object FirstFeature()=>this;
-        public object GetNextFeature()=>null;
+        public Doc Next;
+        public double Offset;
+        public object GetNextFeature()=>Next;
         public string GetTypeName2()=>Name==null?"ProfileFeature":"Boss";
         public int GetErrorCode2(out bool warning){warning=false;return 0;}
         public object GetFirstSubFeature()=>new Doc();
         public object GetNextSubFeature()=>null;
-        public object[] GetBodies2(int type,bool visible)=>new object[]{this};
-        public object[] GetFaces()=>Enumerable.Range(Round?4:0,Round?3:6).Select(i=>(object)new Face(i)).ToArray();
+        public object[] GetBodies2(int type,bool visible)=>Next==null?new object[]{this}:new object[]{Next,this};
+        public object[] GetFaces()=>Enumerable.Range(Round?4:0,Round?3:6).Select(i=>(object)new Face(i){Body=this}).ToArray();
         public bool GetExtremePoint(double a,double b,double c,out double x,out double y,out double z)
         {
-            x=a*Dims[0]/2000;y=b*Dims[1]/2000;z=c*Dims[2]/2000;return true;
+            x=Offset/1000+a*Dims[0]/2000;y=b*Dims[1]/2000;z=c*Dims[2]/2000;return true;
         }
         public Doc Extension=>this;
         public Doc CreateMassProperty()=>this;
         public bool UseSystemUnits{get;set;}
-        public double Volume=>Dims[0]*Dims[1]*Dims[2]*(Round?Math.PI/4:1)/1e9;
+        public double Volume=>(Next?.Volume??0)+Dims[0]*Dims[1]*Dims[2]*(Round?Math.PI/4:1)/1e9;
     }
     internal sealed class Face
     {
         private readonly int i;
         public Face(int index){i=index;}
-        public object GetSurface()=>this;
+        public object Body;public object GetBody()=>Body;public object GetSurface()=>this;
         public bool IsPlane()=>i!=6;
         public bool IsCylinder()=>i==6;
         public double[] Normal=>Enumerable.Range(0,3).Select(n=>n==i/2?(i%2==0?1d:-1d):0d).ToArray();

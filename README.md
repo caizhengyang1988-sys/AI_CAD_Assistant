@@ -1,47 +1,51 @@
 # AI 建模助手 · AI_CAD_Assistant
 
-**Windows x64 · v0.6.1 · 内置 DeepSeek Harness 的自然语言建模测试版**
+**Windows x64 · v0.7.0 · 通用概念建模测试版**
 
-[下载 Windows 运行包](https://github.com/caizhengyang1988-sys/AI_CAD_Assistant/raw/refs/heads/main/dist/AI_CAD_Assistant-win-x64.zip) · [校验值](dist/SHA256SUMS) · [源码](src/) · [自动化测试](tests/)
+[下载 Windows 运行包](https://github.com/caizhengyang1988-sys/AI_CAD_Assistant/raw/refs/heads/main/dist/AI_CAD_Assistant-win-x64.zip) · [使用与验收指南](docs/Harness-Guide.md) · [SOLIDWORKS 连接说明](docs/SOLIDWORKS-Guide.pdf) · [校验值](dist/SHA256SUMS) · [源码](src/) · [自动化测试](tests/)
 
-支持根据文字要求新建正方体、长方体和圆柱体，自动生成可审阅的 SWBasic 脚本，并按权限发往 SOLIDWORKS。配置模型后，可直接在主界面发送文字、接收流式回复、追问、停止生成和重试。模型可按需检索公开网页，回答下方会显示服务返回的来源。聊天不会连接 SOLIDWORKS、读取 CAD 文件或执行回复中的代码。左下角配置 SOLIDWORKS 连接与 VBA，右下角管理执行权限。点击首页或加号菜单中的 **运行SOLIDWORKS脚本** 可在本机选择文件并运行。
+输入产品描述，助手调用所选大模型分解部件、估算缺失尺寸、安排特征顺序，生成可旋转的概念预览和 SWBasic 脚本。可以先预览再运行，也可以直接选择建模运行，在 SOLIDWORKS 中创建一个未保存的多实体零件。普通聊天、Markdown、联网搜索和手选脚本仍有独立入口。
 
 <p>
-  <img src="docs/home.png" width="43%" alt="助手首页">
-  <img src="docs/harness.png" width="43%" alt="本地生成的 10 mm 正方体任务卡">
+  <img src="docs/home.png" width="43%" alt="AI 建模助手首页与三种消息模式">
+  <img src="docs/harness.png" width="43%" alt="使用模拟模型响应绘制的办公椅方案与任务卡">
 </p>
 
-上图是离线预览。已配置的模型负责提取结构化计划，本地规则交叉校验形状、尺寸、单位及意图，模板生成固定操作。默认 DeepSeek 未设密钥时可用本地规则试建。自动化测试使用模拟模型服务与 COM 对象，仍需在真实 SOLIDWORKS 上联调。
+上图由自动化测试数据生成。产品名称不决定脚本，示例只提供提示词。九份模拟模型响应放在 tests/Plans，仅用于开发测试，不随程序分发。实际造型和规划质量取决于大模型与几何操作的适用范围。
 
 ## 两分钟试用
 
-1. 点首页 **试建 10 mm 正方体**，按 Enter。“仅生成”可查看、复制和导出脚本，无需启动 SOLIDWORKS。
-2. 首次测试保留 **执行前确认**。启动 SOLIDWORKS 并设好默认空白零件模板。点任务卡的 **准备运行**，核对尺寸后发送。也可直接选择 **建模运行**，输入“新建直径 10 mm、高 20 mm 的圆柱体”。
-3. 按提示连接。默认显示原生确认窗口，完全访问时直接派发。只创建未保存零件。核对任务卡的特征、实测值与偏差。意外中断时从 **任务记录** 只读核对，不重复派发。
+1. 点模型旁的扳手，填写 API 地址、模型 ID 和 Key，测试后保存。聊天、仅生成和建模运行都需要有效配置。未配置时会提示并保留草稿，程序没有离线规划或按物品名称匹配脚本的路径。
+2. 选 **仅生成**，试试“生成一个带两层托盘和提手的工具架，宽 350 mm，其余尺寸自行估计”。首次试用无需打开 SOLIDWORKS。
+3. 拖动预览旋转，展开 **需求分析**、**设计参数** 和 **建模计划**，检查指定值、估算值、关联公式和部件依赖。修改参数后点 **按修改值重新规划** 并发送，重新检查结果。
+4. 点 **准备运行**，保留自动填写的文字并发送，复用已审阅的几何步骤。也可直接用 **建模运行** 发起新任务。左下角连接 SOLIDWORKS，右下角管理权限。默认 **执行前确认**。完全访问会跳过逐次执行确认，包括自动修订件。
+5. 打开任务卡核验明细。确认模型满足要求后手动保存。结果不明时先从任务记录进行只读核对，防止重复运行。
 
-[使用与实机验收指南](docs/Harness-Guide.md) 随 ZIP 提供。仅生成的任务、普通聊天和附件不会执行。建模请求只提交本次要求和专用规则，不携带聊天记录，不启用联网搜索。任务详情在本机 SQLite 中用 DPAPI 加密，页面会缓存任务卡。删除对话不会删除独立的派发记录。
+## 从需求到新零件
 
-### 打包的 DSH 运行时
+[DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 0.2.2-rc.5 的核心模块、技能注册表与 CAD 适配器已嵌入 EXE。每次规划在独立的 WebView2 Worker 中运行。Windows 端无需安装 Node.js、Python、npm 或 DSH CLI。
 
-本版将 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 0.2.2-rc.5 的官方核心模块和本项目的 CAD 适配器一起嵌入 EXE。每次新建任务时，WebView2 在独立 Worker 中启动 Cordis、Agent Loop、会话、系统提示、模型接口和工具执行器。结束或取消后销毁 Worker。用户无需安装 Node.js、npm 或 DSH CLI。普通聊天和从本机手选脚本仍使用原入口。
-
-| 顺序 | 处理内容 | 约束 |
+| 环节 | 处理方式 | 可检查的结果 |
 | --- | --- | --- |
-| 1 | C# 检查输入范围，DSH 调用 `cad_reference` 获取本地建模规则 | 与只读 MCP 查询共用资料。缺尺寸或超出支持范围时先补充要求 |
-| 2 | DSH 的 CAD 适配器通过桌面端调用所选模型，读取结构化 JSON | API 密钥和服务地址保留在桌面端。默认 DeepSeek 未设密钥时，DSH 处理本地尺寸输入，无模型调用 |
-| 3 | DSH 调用 `cad_validate`，桌面端独立比对输入和计划 | DSH 根据校验反馈修订，包含首次在内最多三轮。模型无法把预览改成直接执行 |
-| 4 | DSH 调用 `cad_submit`，提交校验凭据及有序建模步骤 | 桌面端检查任务编号、序号、阶段、凭据和步骤，按固定模板生成 SWBasic |
-| 5 | 桌面端按权限派发、记录并回读 | 只有“建模运行”可走到此步，授权、COM 和核验均在 Worker 之外 |
+| 需求与设计 | DSH 加载需求分析、产品分解和尺寸估算技能。模型选择专业方法，建立带依赖的部件和参数表 | 假设、尺寸来源、公式、部件顺序、允许搭接关系 |
+| 特征规划 | 按设计加载草图、实体、多实体定位和检查等方法，模型提出特征、轮廓、位置、颜色和阵列 | 矩形、圆柱、圆管、多边形拉伸、放样、旋转、圆截面扫描和拉伸切除 |
+| MCP 与脚本 | 本机子进程校验方案，桌面端对照校验后将许可的操作编译为 SWBasic | 任务过程、几何示意、脚本行索引和 SHA-256 |
+| 执行与核验 | 桌面端检查权限、脚本和进程，经 COM 单次派发，并独立回读 | 新文档、特征和实体数、重建状态、尺寸、体积和未声明干涉等适用项 |
 
-展开任务卡上的 **DSH 0.2.2-rc.5 · 任务过程与接口** 可查看上述工具和模型轮次。本版移除了 C# 备用规划器。运行时缺失、版本或摘要不符、启动超时、通信异常时均停止本次任务。升级前的任务卡保留原有记录。
+本版可用于多种概念外形。采用标准基准面和可组合的参数化几何步骤，展开后最多 128 步。截图和预览不代表实机成形，独立切除不在示意图中扣除。放样、扫描和切除形状仍需人工复核。当前范围为新零件，不生成装配配合，不修改既有零件，不解析附件几何。具体限制见 [使用与验收指南](docs/Harness-Guide.md)。
 
-本次使用 DSH 核心模块的定制组合，只注册三项 CAD 工具。没有随包分发通用 CLI、终端、文件写入工具或插件市场。Worker 内的 Node 接口适配仅适用于每任务独立、单智能体和串行调用。若要扩展并行工具或子智能体，需先更新上下文隔离并增加相应测试。组件版本、许可和 Worker 摘要随包提供，见 [DSH-NOTICES.txt](src/DSH-NOTICES.txt)。
+### 运行时与工具
+
+- 15 项内置技能由 DSH 注册和按阶段加载。两阶段通常各调用模型一次。校验不通过会给出具体原因，每阶段至多三次提交。模型可查询本地知识和计算表达式。密钥保留在桌面端，建模不拼接聊天历史或进行联网搜索。
+- 通过标准输入输出启动同一程序的 `--cad-mcp` 模式。提供 `kb.lookup`、`geometry.calculate`、`design.review`、`plan.validate`、`script.preview`。只返回数据或脚本文本，不提供任意代码执行、文件写入或 COM 写操作。已移植 [solidworks-mcp-server](https://github.com/AvishakeAdhikary/solidworks-mcp-server) 的部分特征调用方式，未启动第三方 Python 服务。
+- 仅桌面宿主可授权和派发。首次实测明确失败时，程序最多规划一次新修订，按当前权限重新授权并保留原文档。若执行状态不明，仅允许核对或人工结束，不重发。历史任务详情使用 Windows DPAPI 加密，WebView2 会话会缓存任务卡。删除对话不会清除独立的派发记录。
+- 核心模块、版本和许可见 [DSH-NOTICES.txt](src/DSH-NOTICES.txt) 和 [CAD-THIRD-PARTY.txt](src/CAD-THIRD-PARTY.txt)。程序未内置通用终端、文件系统工具或插件市场。运行时、摘要、阶段顺序或通信异常时，任务会停止。
 
 ## 运行
 
 1. 在 Windows 10 / 11 x64 上下载 [dist/AI_CAD_Assistant-win-x64.zip](dist/AI_CAD_Assistant-win-x64.zip)。若进入 GitHub 文件页面，请点 **Download raw file**。
 2. **解压整个 ZIP**，保留同级 DLL、配置文件和 `runtimes` 目录，双击 `AI_CAD_Assistant.exe`。程序默认出现在工作区右下角。
-3. 需要 [.NET Framework 4.8 或更高版本](https://dotnet.microsoft.com/download/dotnet-framework/net48) 和 [Microsoft Edge WebView2 Evergreen Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)。运行无需安装开发工具、配置 API Key 或启动 SOLIDWORKS。运行包未做代码签名。
+3. 需要 [.NET Framework 4.8 或更高版本](https://dotnet.microsoft.com/download/dotnet-framework/net48) 和 [Microsoft Edge WebView2 Evergreen Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)。启动窗口无需开发工具或 SOLIDWORKS。发送消息需要配置模型 API 地址与密钥。运行包未做代码签名。
 4. 若出现初始化提示，请先检查解压后的文件结构、WebView2 运行时及当前用户对本地应用数据目录的写入权限。安装运行时后重新打开。
 
 ## 快速测试 SOLIDWORKS 脚本
@@ -130,7 +134,7 @@
 | Anthropic Messages | `/v1/messages` | x-api-key |
 | Google Gemini | `/v1beta/models/{模型 ID}:generateContent`，流式用 `streamGenerateContent` | x-goog-api-key |
 
-可手动覆盖鉴权方式，支持 Bearer、x-api-key、api-key、x-goog-api-key 或不发送密钥。无鉴权的本地服务可以留空。Gemini 流式请求会自动附加 `alt=sse`。
+可手动覆盖鉴权方式，支持 Bearer、x-api-key、api-key、x-goog-api-key。使用本地服务也需配置密钥。Gemini 流式请求会自动附加 `alt=sse`。
 
 - 可选温度、Top P、最大输出 Token、超时、系统提示词和流式开关。采样参数留空时不发送。Anthropic 未填写最大输出时用 4096。超时默认 120 秒，范围 5 至 1800 秒。
 - 对支持 DeepSeek 思考参数的 Chat Completions 服务，可选择关闭或不同推理强度。明确开启时省略温度与 Top P。通用兼容接口建议使用“跟随服务端”以省略 DeepSeek 扩展字段。
@@ -178,7 +182,7 @@
 - **执行前确认**（默认）每次运行宏都弹出原生确认框，列明 SOLIDWORKS 进程、宏文件、模块和过程。取消或关闭确认框即放弃本次运行。
 - **允许完全访问** 会跳过助手的逐次确认。在快捷入口选择脚本后即运行，未连接时点 **连接并运行** 后执行。保存的宏配置窗口中，按钮变为 **直接运行宏**。代码可修改文档和本地文件，请仅对可信代码开启。可随时切回执行前确认。
 
-脚本快捷入口和已保存的宏共用授权逻辑。两种模式都保留宏路径、入口及进程校验，也都不会自动运行聊天中的代码。新接入的代码执行入口应统一调用 `ExecutionPolicy.Authorize`。执行权限与联网搜索开关相互独立。
+自动建模、脚本快捷入口和已保存的宏共用授权逻辑。两种模式都保留宏路径、入口及进程校验，也都不会自动运行聊天中的代码。新接入的代码执行入口应统一调用 `ExecutionPolicy.Authorize`。执行权限与联网搜索开关相互独立。
 
 ## 连接 SOLIDWORKS 并保存常用 VBA 宏
 
@@ -207,14 +211,22 @@ End Sub
 | 路径 | 作用 |
 | --- | --- |
 | `docs/Harness-Guide.md`、`docs/harness.png` | 建模使用、验收与数据边界，任务卡示例 |
+| `src/UI/preview.js`、`earcut.min.js` | 近似几何网格、带孔轮廓三角化、深度缓冲与旋转交互 |
+| `runtime/skills.mjs` | 通用规划、参数、专业设计和核验方法 |
+| `src/Harness/CadMcp.cs` | 本机 MCP 客户端、工具清单和调用接口 |
+| `src/Harness/Formula.cs` | 有限算术与参数表达式求值 |
+| `src/Harness/ConceptScript.cs` | 多实体计划编译、基准和坐标转换、特征标记 |
+| `src/Harness/ConceptInspection.cs` | 多实体尺寸、体积、重建与干涉核验 |
+| `src/CAD-THIRD-PARTY.txt` | 几何工具和预览依赖的许可说明 |
+| `tests/Plans/*.json` | 仅测试用的两阶段模拟响应 |
 | `src/UI/cad.js` | 模式选择、任务进度、脚本导出、比较和恢复 |
 | `runtime/worker.mjs`、`host-api.mjs` | 官方 DSH 组件注册、CAD 模型适配器、工具、串行环境适配 |
 | `runtime/package.json`、`package-lock.json`、`build.mjs` | 依赖锁定、浏览器打包、生成摘要与许可 |
 | `src/UI/dsh-runtime.js`、`dsh.js` | 预构建运行时和 Worker 消息桥，随 EXE 部署 |
 | `src/Harness/DshSession.cs`、`src/DSH-NOTICES.txt` | 桌面端协议、超时与步骤校验，运行时清单及许可 |
-| `src/Harness/PartPlan.cs`、`PlanValidator.cs` | 独立尺寸解析、单位换算和模型计划校验 |
-| `src/Harness/PartScript.cs` | SWBasic 模板、脚本摘要、临时文件保护与步骤索引 |
-| `src/Harness/CadKnowledge.cs` | 本地规则、接口资料和只读 MCP 标准输入输出服务 |
+| `src/Harness/PartPlan.cs`、`PlanValidator.cs` | 设计与特征数据结构、部件依赖、轮廓、阵列和尺寸校验 |
+| `src/Harness/PartScript.cs` | 旧任务兼容、脚本摘要、临时文件保护与步骤索引 |
+| `src/Harness/CadKnowledge.cs` | 本地接口资料、几何知识和只读 MCP 标准输入输出服务 |
 | `src/Harness/CadTasks.cs`、`TaskLedger.cs` | 编排、授权、互斥、SQLite 派发记录及异常恢复 |
 | `src/Harness/PartBridge.cs`、`PartInspection.cs` | COM 现场指纹、单次派发、特征与解析几何回读 |
 | `src/Host/CadDialogs.cs` | 原生确认窗口、导出和人工结束 |

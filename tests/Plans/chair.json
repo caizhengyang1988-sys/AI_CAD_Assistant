@@ -1,0 +1,211 @@
+{
+  "design": {
+    "title": "办公椅",
+    "summary": "五爪底座支撑升降柱，软垫座面配弧角靠背和扶手。",
+    "assumptions": "未指定尺寸，按概念外形估算。",
+    "intent": "build",
+    "skills": [
+      "furniture-design"
+    ],
+    "parameters": [
+      {
+        "id": "W",
+        "label": "座宽",
+        "source": "estimate",
+        "value": 500
+      },
+      {
+        "id": "H",
+        "label": "座高",
+        "source": "estimate",
+        "value": 460
+      },
+      {
+        "id": "A",
+        "label": "扶手偏距",
+        "source": "derived",
+        "formula": "W/2-14"
+      }
+    ],
+    "parts": [
+      {
+        "id": "feet",
+        "name": "脚轮与支架",
+        "after": [],
+        "joins": [
+          "feet"
+        ]
+      },
+      {
+        "id": "stem",
+        "name": "立柱",
+        "after": [
+          "feet"
+        ],
+        "joins": [
+          "feet"
+        ]
+      },
+      {
+        "id": "seat",
+        "name": "座面",
+        "after": [
+          "stem"
+        ],
+        "joins": [
+          "stem"
+        ]
+      },
+      {
+        "id": "back",
+        "name": "靠背",
+        "after": [
+          "seat"
+        ],
+        "joins": [
+          "seat"
+        ]
+      },
+      {
+        "id": "arms",
+        "name": "扶手",
+        "after": [
+          "back"
+        ],
+        "joins": [
+          "seat",
+          "arms"
+        ]
+      }
+    ]
+  },
+  "geometry": {
+    "steps": [
+      {
+        "part": "feet",
+        "op": "cylinder",
+        "at": [
+          "270*cos(i*72)",
+          35,
+          "270*sin(i*72)"
+        ],
+        "axis": "Z",
+        "color": "#273449",
+        "size": [
+          70,
+          45
+        ],
+        "count": 5
+      },
+      {
+        "part": "feet",
+        "op": "sweep",
+        "at": [
+          0,
+          70,
+          0
+        ],
+        "axis": "Y",
+        "color": "#43556A",
+        "size": [
+          35
+        ],
+        "points": [
+          [
+            0,
+            0
+          ],
+          [
+            "270*cos(i*72)",
+            "270*sin(i*72)"
+          ]
+        ],
+        "count": 5
+      },
+      {
+        "part": "stem",
+        "op": "cylinder",
+        "at": [
+          0,
+          245,
+          0
+        ],
+        "axis": "Y",
+        "color": "#73869C",
+        "size": [
+          74,
+          370
+        ]
+      },
+      {
+        "part": "seat",
+        "op": "box",
+        "at": [
+          0,
+          "H-35",
+          0
+        ],
+        "axis": "Y",
+        "color": "#326AC3",
+        "size": [
+          "W",
+          70,
+          465
+        ],
+        "radius": 58
+      },
+      {
+        "part": "back",
+        "op": "box",
+        "at": [
+          0,
+          "H+195",
+          -211
+        ],
+        "axis": "Z",
+        "color": "#326AC3",
+        "size": [
+          "W-40",
+          455,
+          68
+        ],
+        "radius": 58
+      },
+      {
+        "part": "arms",
+        "op": "box",
+        "at": [
+          "(2*i-1)*A",
+          "H+85",
+          0
+        ],
+        "axis": "Z",
+        "color": "#28374E",
+        "size": [
+          26,
+          210,
+          72
+        ],
+        "count": 2
+      },
+      {
+        "part": "arms",
+        "op": "box",
+        "at": [
+          "(2*i-1)*A",
+          "H+195",
+          0
+        ],
+        "axis": "Y",
+        "color": "#28374E",
+        "size": [
+          64,
+          32,
+          320
+        ],
+        "count": 2,
+        "radius": 22
+      }
+    ]
+  }
+}

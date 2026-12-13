@@ -33,7 +33,7 @@ namespace CadAssistant
             using(var mono=new Font("Consolas",10))
             {
                 var header=new TextBox{Dock=DockStyle.Top,Height=130,Multiline=true,ReadOnly=true,ScrollBars=ScrollBars.Vertical,
-                    Text="新建未保存"+job.plan.Name+"   "+job.plan.Size+"\r\n仅新建一个实体，草图 + 盲拉伸。请核对模板与脚本。\r\n"+
+                    Text="新建未保存"+job.plan.Name+"   "+job.plan.Size+"\r\n仅新建零件，不保存。请核对下方模板、脚本与任务卡参数。\r\n"+
                     "SOLIDWORKS "+job.revision+"   PID "+sw.Pid+"   "+job.entry.TrimStart('.')+"\r\n模板 "+job.template+"\r\nSHA-256 "+job.hash};
                 var source=new TextBox{Multiline=true,ReadOnly=true,WordWrap=false,ScrollBars=ScrollBars.Both,
                     Dock=DockStyle.Fill,Font=mono,Text=code,BackColor=Color.White};

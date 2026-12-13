@@ -23,7 +23,7 @@ namespace CadAssistant
         }
     }
 
-    internal static class PartInspection
+    internal static partial class PartInspection
     {
         internal static object[] Items(object array) => (array as Array)?.Cast<object>().ToArray() ?? Array.Empty<object>();
         private static double[] Vector(object array, int min)

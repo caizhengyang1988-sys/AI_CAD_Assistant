@@ -1,0 +1,106 @@
+{
+  "design": {
+    "title": "落地灯",
+    "summary": "灯座、灯杆与变径灯罩",
+    "assumptions": "未指定尺寸，按概念外形估算。",
+    "intent": "build",
+    "skills": [
+      "form-design"
+    ],
+    "parameters": [
+      {
+        "id": "H",
+        "label": "总高度",
+        "source": "estimate",
+        "value": 1700
+      }
+    ],
+    "parts": [
+      {
+        "id": "base",
+        "name": "底座",
+        "after": [],
+        "joins": []
+      },
+      {
+        "id": "stem",
+        "name": "灯杆",
+        "after": [
+          "base"
+        ],
+        "joins": [
+          "base"
+        ]
+      },
+      {
+        "id": "shade",
+        "name": "灯罩",
+        "after": [
+          "stem"
+        ],
+        "joins": [
+          "stem"
+        ]
+      }
+    ]
+  },
+  "geometry": {
+    "steps": [
+      {
+        "part": "base",
+        "op": "cylinder",
+        "at": [
+          0,
+          10,
+          0
+        ],
+        "axis": "Y",
+        "color": "#5481B8",
+        "size": [
+          300,
+          20
+        ]
+      },
+      {
+        "part": "stem",
+        "op": "cylinder",
+        "at": [
+          0,
+          720,
+          0
+        ],
+        "axis": "Y",
+        "color": "#5481B8",
+        "size": [
+          21,
+          1400
+        ]
+      },
+      {
+        "part": "shade",
+        "op": "loft",
+        "at": [
+          0,
+          1420,
+          0
+        ],
+        "axis": "Y",
+        "color": "#5481B8",
+        "sections": [
+          [
+            0,
+            0,
+            0,
+            425
+          ],
+          [
+            280,
+            0,
+            0,
+            192
+          ]
+        ]
+      }
+    ]
+  }
+}

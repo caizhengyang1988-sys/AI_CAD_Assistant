@@ -1,5 +1,6 @@
 """Exercise native job cards using the fixtures emitted by tests/Harness."""
 import json
+import re
 import os
 from pathlib import Path
 from playwright.sync_api import sync_playwright, expect
@@ -7,8 +8,8 @@ from settings_smoke import FAKE_BRIDGE, UI
 
 out = Path(__file__).parents[1]/'artifacts/harness'
 data = json.loads((out/'ui.json').read_text(encoding='utf-8-sig'))
-fake = FAKE_BRIDGE.replace("case 'permission.read':", """
-      case 'cad.plan':
+fake = FAKE_BRIDGE.replace('hasKey:false','hasKey:true').replace("case 'permission.read':", """
+      case 'cad.prepare': case 'cad.plan':
         if(req.text.includes('缺失')) {error='请给出边长和单位';break;}
         result={...samples[0],preview:req.mode==='preview'};
         if(!result.preview) result.message='已生成 · 等待执行';
@@ -39,9 +40,34 @@ def run(browser,w,h):
     el('#cad-example').click()
     el('#prompt').press('Enter')
     expect(el('.cad-card')).to_contain_text('仅生成')
-    expect(el('.cad-card summary').first).to_contain_text('DSH 0.2.2-rc.5')
+    expect(el('.cad-card')).to_contain_text('DSH 0.2.2-rc.5')
+    page.wait_for_function("document.querySelector('canvas')?.width>350")
+    assert page.evaluate("document.querySelector('canvas').toDataURL().length>3000")
+    expect(el('.plan-list button')).to_have_count(18)
+    el('summary').filter(has_text='设计参数').click()
+    expect(el('.param-list input').last).to_be_disabled()
+    el('.param-list input').first.fill('555')
+    el('.cad-card').get_by_text('准备运行').click()
+    expect(el('#prompt')).to_have_value('')
+    el('.cad-card').get_by_text('按修改值重新规划').click()
+    expect(el('#prompt')).to_have_value(re.compile('555 mm'))
+    el('#prompt').fill('')
+    el('.param-list input').first.fill('500')
+    el('summary').filter(has_text='设计参数').click()
+    el('.cad-card').scroll_into_view_if_needed()
+    canvas=el('.cad-card canvas')
+    canvas.scroll_into_view_if_needed()
+    initial=canvas.evaluate('e=>e.toDataURL()')
+    canvas.hover()
+    page.mouse.down()
+    page.mouse.move(100,150,steps=3)
+    page.mouse.up()
+    page.wait_for_function("img=>document.querySelector('canvas').toDataURL()!==img",arg=initial)
+    el('.preview-strip button').click()
+    page.wait_for_function("img=>document.querySelector('canvas').toDataURL()===img",arg=initial)
     expect(el('.cad-card')).not_to_contain_text('继续运行')
     assert not page.evaluate("events.includes('cad.run')")
+    if w>400: page.evaluate("document.getElementById('viewport').scrollTop=100")
     shot('plan')
     el('.cad-card summary').last.click()
     expect(el('.job-code pre')).to_contain_text('FeatureExtrusion3')

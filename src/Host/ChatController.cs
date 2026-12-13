@@ -84,7 +84,7 @@ namespace CadAssistant
                     q.lines.Any(m => m == null || (m.role != "user" && m.role != "assistant") || string.IsNullOrEmpty(m.content))
                     || q.lines.Sum(m => (long)m.content.Length) > 150000)
                     throw new ChatError("对话长度或内容不符合要求，请缩短消息或新建对话。");
-                p.Validate();
+                p.RequireApi();
                 search = new WebSearch(p, test, status =>
                 {
                     if (!test && !closed && !source.IsCancellationRequested)
@@ -146,17 +146,16 @@ namespace CadAssistant
             // This profile was freshly decrypted for one planner call. Never save
             // these overrides or mix general chat history into a CAD request.
             var options = profile.options;
-            options.system = rules;
             options.webSearch = false;
-            options.maxTokens = Math.Min(options.maxTokens ?? 2048,2048);
+            options.maxTokens = Math.Min(options.maxTokens ?? 8192,16384);
             var search = new WebSearch(profile,true,_=>{});
             var result = new StringBuilder();
-            using (var request = ChatProtocol.Request(profile,new[]{new ChatLine {role="user",content=text}},false,search))
+            using (var request = ChatProtocol.Request(profile,new[]{new ChatLine {role="user",content=text}},false,search,instructions:rules))
             {
                 request.Headers.UserAgent.ParseAdd("deepseek-harness/" + DshSession.Version +
-                    " (+https://github.com/deepseek-ai/deepseek-harness) AI-CAD-Assistant/0.6.1");
+                    " (+https://github.com/deepseek-ai/deepseek-harness) AI-CAD-Assistant/0.7.0");
                 await ReadReply(request,options.protocol,token,piece=>{
-                    if(result.Length+piece.Length>4096)throw new ChatError("建模计划过长，已停止接收。");
+                    if(result.Length+piece.Length>64000)throw new ChatError("建模计划过长，已停止接收。");
                     result.Append(piece);
                 },search);
             }

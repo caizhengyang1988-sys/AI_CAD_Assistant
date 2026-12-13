@@ -25,13 +25,18 @@ namespace CadAssistant
         public string revision { get; set; }
         public string engine { get; set; }
         public string model { get; set; }
+        public string prompt { get; set; }
+        public string parent { get; set; }
+        public string context { get; set; }
+        public bool repaired { get; set; }
+        public bool repairIssued { get; set; }
         public List<string> steps { get; set; } = new List<string>();
         public string updated { get; set; }
         public string[] checks { get; set; }
         internal string Code()
         {
             string code = PartScript.Emit(plan, id);
-            if (version != PartScript.Version || PartScript.Hash(code) != hash)
+            if (version != (plan.design == null ? PartScript.Version : "concept-v2") || PartScript.Hash(code) != hash)
                 throw new InvalidOperationException("任务版本或脚本校验值已变化，请重新生成。");
             return code;
         }
@@ -41,6 +46,12 @@ namespace CadAssistant
             return new
             {
                 id,
+                prompt,
+                parent,
+                repaired,
+                design = plan.design,
+                features = plan.steps,
+                bodies = plan.design == null ? 1 : plan.BodyCount,
                 version,
                 hash,
                 state,
@@ -59,11 +70,11 @@ namespace CadAssistant
                 name = plan.Name,
                 size = plan.Size,
                 preview = plan.preview,
-                sketch = plan.Round ? "圆 · 半径 " + PartPlan.Fmt(plan.X / 2) + " mm" :
+                sketch = plan.design != null ? plan.design.summary : plan.Round ? "圆 · 半径 " + PartPlan.Fmt(plan.X / 2) + " mm" :
                     "矩形 · " + PartPlan.Fmt(plan.X) + " × " + PartPlan.Fmt(plan.Y) + " mm",
-                depth = PartPlan.Fmt(plan.Z) + " mm",
-                volume = Math.Round(plan.Volume, 5),
-                sources = CadKnowledge.Sources(plan.shape)
+                depth = plan.design != null ? "" : PartPlan.Fmt(plan.Z) + " mm",
+                volume = plan.design != null ? 0 : Math.Round(plan.Volume, 5),
+                sources = plan.design == null ? CadKnowledge.Sources(plan.shape) : plan.steps.Select(s => s.op).Distinct().ToArray()
             };
         }
     }

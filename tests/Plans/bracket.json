@@ -1,0 +1,127 @@
+{
+  "design": {
+    "title": "四孔支架",
+    "summary": "底板与加强肋",
+    "assumptions": "未指定尺寸，按概念外形估算。",
+    "intent": "build",
+    "skills": [
+      "mechanical-design"
+    ],
+    "parameters": [
+      {
+        "id": "T",
+        "label": "板厚",
+        "source": "estimate",
+        "value": 8
+      }
+    ],
+    "parts": [
+      {
+        "id": "plate",
+        "name": "底板",
+        "after": [],
+        "joins": []
+      },
+      {
+        "id": "rib",
+        "name": "立板",
+        "after": [
+          "plate"
+        ],
+        "joins": [
+          "plate"
+        ]
+      }
+    ]
+  },
+  "geometry": {
+    "steps": [
+      {
+        "part": "plate",
+        "op": "box",
+        "at": [
+          0,
+          4,
+          0
+        ],
+        "axis": "Y",
+        "color": "#5481B8",
+        "size": [
+          120,
+          8,
+          70
+        ],
+        "radius": 5,
+        "holes": [
+          [
+            -48,
+            25,
+            8
+          ],
+          [
+            48,
+            25,
+            8
+          ],
+          [
+            -48,
+            -25,
+            8
+          ],
+          [
+            48,
+            -25,
+            8
+          ]
+        ]
+      },
+      {
+        "part": "rib",
+        "op": "profile",
+        "at": [
+          0,
+          8,
+          0
+        ],
+        "axis": "Z",
+        "color": "#5481B8",
+        "size": [
+          8
+        ],
+        "points": [
+          [
+            -30,
+            0
+          ],
+          [
+            30,
+            0
+          ],
+          [
+            12,
+            60
+          ],
+          [
+            -12,
+            60
+          ]
+        ]
+      },
+      {
+        "part": "rib",
+        "op": "cut",
+        "at": [
+          0,
+          48,
+          0
+        ],
+        "axis": "Z",
+        "color": "#5481B8",
+        "size": [
+          10,
+          12
+        ]
+      }
+    ]
+  }
+}

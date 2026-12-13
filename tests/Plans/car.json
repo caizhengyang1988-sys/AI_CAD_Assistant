@@ -1,0 +1,232 @@
+{
+  "design": {
+    "title": "两厢车",
+    "summary": "轮轴沿 Z，车身、座舱、轮胎和玻璃独立。",
+    "assumptions": "未指定尺寸，按概念外形估算。",
+    "intent": "build",
+    "skills": [
+      "automotive-design"
+    ],
+    "parameters": [
+      {
+        "id": "L",
+        "label": "车长",
+        "source": "estimate",
+        "value": 4240
+      },
+      {
+        "id": "B",
+        "label": "轴距",
+        "source": "estimate",
+        "value": 2600
+      }
+    ],
+    "parts": [
+      {
+        "id": "body",
+        "name": "车身",
+        "after": [],
+        "joins": []
+      },
+      {
+        "id": "cab",
+        "name": "座舱",
+        "after": [
+          "body"
+        ],
+        "joins": [
+          "body"
+        ]
+      },
+      {
+        "id": "wheels",
+        "name": "车轮",
+        "after": [
+          "cab"
+        ],
+        "joins": []
+      },
+      {
+        "id": "glass",
+        "name": "车窗",
+        "after": [
+          "wheels"
+        ],
+        "joins": [
+          "cab"
+        ]
+      },
+      {
+        "id": "lights",
+        "name": "前灯",
+        "after": [
+          "glass"
+        ],
+        "joins": [
+          "body"
+        ]
+      }
+    ]
+  },
+  "geometry": {
+    "steps": [
+      {
+        "part": "body",
+        "op": "loft",
+        "at": [
+          0,
+          630,
+          0
+        ],
+        "axis": "X",
+        "color": "#5481B8",
+        "sections": [
+          [
+            -2120,
+            0,
+            -40,
+            1440,
+            360
+          ],
+          [
+            -1450,
+            0,
+            0,
+            1700,
+            540
+          ],
+          [
+            1250,
+            0,
+            0,
+            1700,
+            570
+          ],
+          [
+            2120,
+            0,
+            -60,
+            1600,
+            440
+          ]
+        ]
+      },
+      {
+        "part": "cab",
+        "op": "profile",
+        "at": [
+          0,
+          900,
+          0
+        ],
+        "axis": "Z",
+        "color": "#5481B8",
+        "size": [
+          1460
+        ],
+        "points": [
+          [
+            -1220,
+            0
+          ],
+          [
+            -640,
+            550
+          ],
+          [
+            620,
+            550
+          ],
+          [
+            1350,
+            0
+          ]
+        ]
+      },
+      {
+        "part": "wheels",
+        "op": "tube",
+        "at": [
+          "(2*i-1)*1300",
+          320,
+          -920
+        ],
+        "axis": "Z",
+        "color": "#273449",
+        "size": [
+          640,
+          385,
+          185
+        ],
+        "count": 2
+      },
+      {
+        "part": "wheels",
+        "op": "tube",
+        "at": [
+          "(2*i-1)*1300",
+          320,
+          920
+        ],
+        "axis": "Z",
+        "color": "#273449",
+        "size": [
+          640,
+          385,
+          185
+        ],
+        "count": 2
+      },
+      {
+        "part": "glass",
+        "op": "profile",
+        "at": [
+          0,
+          900,
+          "(2*i-1)*730"
+        ],
+        "axis": "Z",
+        "color": "#243952",
+        "size": [
+          14
+        ],
+        "points": [
+          [
+            -1080,
+            45
+          ],
+          [
+            -610,
+            490
+          ],
+          [
+            590,
+            490
+          ],
+          [
+            1180,
+            45
+          ]
+        ],
+        "count": 2
+      },
+      {
+        "part": "lights",
+        "op": "box",
+        "at": [
+          2110,
+          620,
+          "(2*i-1)*520"
+        ],
+        "axis": "X",
+        "color": "#EBA73C",
+        "size": [
+          50,
+          125,
+          320
+        ],
+        "count": 2
+      }
+    ]
+  }
+}

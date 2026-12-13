@@ -65,6 +65,13 @@ namespace CadAssistant
         public string contextId { get; set; }
         public long created { get; set; }
 
+        internal void RequireApi()
+        {
+            if (string.IsNullOrWhiteSpace(endpoint) || string.IsNullOrWhiteSpace(key) || options?.auth == "none")
+                throw new InvalidOperationException("大模型的 API 地址和 Key 尚未配置。请打开模型设置，填写地址和密钥并启用鉴权。");
+            Validate();
+        }
+
         internal object View(string id) => new { id, endpoint, options, contextId, hasKey = !string.IsNullOrEmpty(key) };
 
         internal void Validate()

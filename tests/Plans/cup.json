@@ -1,0 +1,106 @@
+{
+  "design": {
+    "title": "陶瓷杯",
+    "summary": "回转杯壁和圆弧把手",
+    "assumptions": "未指定尺寸，按概念外形估算。",
+    "intent": "build",
+    "skills": [
+      "consumer-product"
+    ],
+    "parameters": [
+      {
+        "id": "H",
+        "label": "高度",
+        "source": "estimate",
+        "value": 102
+      }
+    ],
+    "parts": [
+      {
+        "id": "bowl",
+        "name": "杯体",
+        "after": [],
+        "joins": []
+      },
+      {
+        "id": "handle",
+        "name": "把手",
+        "after": [
+          "bowl"
+        ],
+        "joins": [
+          "bowl"
+        ]
+      }
+    ]
+  },
+  "geometry": {
+    "steps": [
+      {
+        "part": "bowl",
+        "op": "revolve",
+        "at": [
+          0,
+          0,
+          0
+        ],
+        "axis": "Y",
+        "color": "#5481B8",
+        "points": [
+          [
+            0,
+            0
+          ],
+          [
+            36,
+            0
+          ],
+          [
+            42,
+            102
+          ],
+          [
+            38,
+            102
+          ],
+          [
+            32,
+            6
+          ],
+          [
+            0,
+            6
+          ]
+        ]
+      },
+      {
+        "part": "handle",
+        "op": "sweep",
+        "at": [
+          0,
+          0,
+          0
+        ],
+        "axis": "Z",
+        "color": "#5481B8",
+        "size": [
+          10
+        ],
+        "points": [
+          [
+            39,
+            80
+          ],
+          [
+            70,
+            51
+          ],
+          [
+            37,
+            22
+          ]
+        ]
+      }
+    ]
+  }
+}

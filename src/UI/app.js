@@ -81,6 +81,7 @@
     modelMenu();
   }
   function modelMenu() {
+    $('need-api').hidden=true;
     const menu = $('model-menu');
     const current = Models.get(active().model);
     $('model-icon').replaceChildren(modelIcon(current.options.icon));
@@ -209,7 +210,7 @@
     setButton();
     redrawLast();
   }
-  async function taskAction(turn,op,p) {
+  async function taskAction(turn,op,p=Models.get(active().model)) {
     if(busy)return;
     const session=active(), controller=new AbortController();
     turn.state='running';
@@ -234,6 +235,13 @@
       paint();setButton();
     }
   }
+  function configured(p){
+    const ok=!!(p && !p.unavailable && p.hasKey && p.endpoint?.trim() && p.options.modelId && p.options.auth!=='none');
+    $('need-api').hidden=ok;
+    return ok;
+  }
+  $('setup-api').onclick=()=>Models.edit(active().model);
+  $('hide-api').onclick=()=>{$('need-api').hidden=true;input.focus();};
   async function submit() {
     closeMenus();
     if (busy) { stop(); return; }
@@ -241,23 +249,23 @@
     const text = input.value.trim();
     if (!text) return;
     const p = Models.get(s.model);
+    if(!configured(p))return;
     if(CadUI.mode()!=='chat'){
       if(s.files.length){toast('新建零件仅接收文字，请先移除附件');return;}
       const turn={text,files:[],cad:CadUI.mode(),profileId:p.id,model:p.options.name,state:'running'};
+      if(s.prepare && text===s.prepare.text && turn.cad==='build')turn.prepare=s.prepare.id;
+      delete s.prepare;
       if(s.revising) {
         const old=s.turns.find(t=>t.job?.id===s.revising)?.job;
-        if(old)turn.previous={name:old.name,size:old.size,sketch:old.sketch,depth:old.depth};
+        if(old)turn.previous={name:old.name,size:old.size,sketch:old.sketch,depth:old.depth,
+          parameters:old.design?.parameters,sourceId:old.id};
         delete s.revising;
       }
       s.turns.push(turn);s.draft='';
       store.save(true);redraw();
       return taskAction(turn,'plan',p);
     }
-    if (p.unavailable || !p.options.modelId || (!p.hasKey && /^https?:\/\/api\.deepseek\.com([/:]|$)/i.test(p.endpoint))) {
-      Models.edit(p.id);
-      return;
-    }
-    delete s.revising;
+    delete s.revising;delete s.prepare;
     const request = ChatTransport.conversation(p, s.turns, text);
     const turn = {text, files:s.files, model:p.options.name, profileId:p.id, contextId:p.contextId,
       body:'', state:'running'};
@@ -422,14 +430,20 @@
   window.addEventListener('resize', resizeInput);
   $('app').inert = true;
   CadUI.start({button:setButton,copy:events.copy,toast,prompt:setPrompt,action:taskAction,
-    edit:(t,run=false)=>{
+    edit:(t,run=false,changes='')=>{
       if(input.value.trim())return toast('请先保留或清空草稿');
       const j=t.job;
       active().revising=j?.id;
       CadUI.select(run?'build':'preview');
-      const canonical=j && ('新建一个'+j.name+'，尺寸为 '+j.size+'。');
-      setPrompt((run || t.cad==='record') && j ? canonical : t.text);
-      if(run)toast('请核对尺寸，发送后将按当前权限新建零件');
+      delete active().prepare;
+      const original=j?.prompt||t.text;
+      if(run && j?.design){
+        const text='按已预览的“'+j.name+'”方案新建一个零件，保留已核对的 '+j.features.length+' 步。';
+        active().prepare={text,id:j.id};setPrompt(text);
+        toast('发送将复用该方案，按当前权限执行');return;
+      }
+      setPrompt(original+(changes?'\n本次调整优先于旧参数。'+changes:''));
+      if(changes)toast('已带入修改，发送后将重新规划并预览');
       else input.select();
     },
     restore:job=>{

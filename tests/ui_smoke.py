@@ -61,6 +61,8 @@ def run(browser):
     expect(get("#model-name")).to_have_text("DeepSeek V4 Pro")
     print("PASS Model, keyboard menu, IME event, multiline, draft and attachments restore")
     box.press("Enter")
+    expect(get("#need-api")).to_be_visible()
+    get("#setup-api").click()
     expect(get("#api-dialog")).to_be_visible()
     page.keyboard.press("Escape")
     expect(box).to_have_value("模型\nCAD")

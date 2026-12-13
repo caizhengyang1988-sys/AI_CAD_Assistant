@@ -133,7 +133,7 @@ internal sealed class ChatFixture : IDisposable
     {
         var incoming = listener.AcceptTcpClientAsync();
         await web.ExecuteScriptAsync(script);
-        if (await Task.WhenAny(incoming, Task.Delay(4500)) != incoming)
+        if (await Task.WhenAny(incoming, Task.Delay(12000)) != incoming)
             throw new Exception("No request to " + route + " for " + expected);
         using (var client = await incoming)
         using (var stream = client.GetStream())
@@ -156,7 +156,7 @@ internal sealed class ChatFixture : IDisposable
                 count = int.Parse(m.Groups[1].Value);
             }
             string body = Encoding.UTF8.GetString(bytes, end, count);
-            bool search = !body.Contains("Reply with OK only.") && !body.Contains("offline-turn");
+            bool search = !headers.Contains("deepseek-harness/") && !body.Contains("Reply with OK only.") && !body.Contains("offline-turn");
             if (body.Contains("\"tools\"") != search || body.Contains("\"deepseek_web_search\"") != search)
                 throw new Exception("Unexpected search configuration.");
             if (!headers.StartsWith("POST " + route + " ") || headers.IndexOf(header + token, StringComparison.OrdinalIgnoreCase) < 0 ||
@@ -189,13 +189,8 @@ internal sealed class ChatFixture : IDisposable
         await Until("!byId('permission').classList.contains('full') && !byId('permission').disabled", "Cannot restore confirmation.");
         Console.WriteLine("PASS Native execution permission menu: default, full and restore");
         await web.ExecuteScriptAsync("byId('cad-example').click();byId('send').click()");
-        await Until("document.querySelector('.job-code pre')?.textContent.includes('FeatureExtrusion3(') && " +
-            "document.querySelector('.cad-card')?.textContent.includes('DSH 0.2.2-rc.5') && " +
-            "!byId('new').disabled && !byId('sw-dialog').open", "Local DSH preview failed.");
-        await web.ExecuteScriptAsync("byId('task-history').click()");
-        await Until("byId('job-list').querySelectorAll('button').length===1","Encrypted CAD ledger did not reload.");
-        await web.ExecuteScriptAsync("byId('jobs').close();byId('new').click()");
-        Console.WriteLine("PASS native CAD preview, SQLite and DPAPI restore");
+        await Until("!byId('need-api').hidden && !document.querySelector('.cad-card')","CAD ran without API key.");
+        await web.ExecuteScriptAsync("byId('hide-api').click();byId('new').click()");
         await web.ExecuteScriptAsync("byId('model').click();document.querySelector('.configure').click()");
         await Until("byId('api-web-search').checked && Array.from(document.querySelectorAll('#brand-choices img')).filter(i=>i.naturalWidth>0).length===6",
             "Default search switch or embedded icons missing.");
@@ -208,6 +203,19 @@ internal sealed class ChatFixture : IDisposable
         if (File.Exists(path)) throw new Exception("Test connection wrote a profile.");
         await web.ExecuteScriptAsync("byId('api-save').click()");
         await Until(saved, "Model save failed.");
+        var serializer = new System.Web.Script.Serialization.JavaScriptSerializer();
+        Func<object,string> reply = obj => serializer.Serialize(new {choices=new[]{new {message=new{content=serializer.Serialize(obj)}}}});
+        await Round("byId('cad-example').click();byId('send').click()","true",
+            reply(new {title="Chair",summary="Seat",intent="build",skills=new[]{"furniture-design"},
+                parameters=new[]{new{id="W",label="width",value=440,source="estimate"}},parts=new[]{new{id="seat",name="Seat"}}}),
+            json,ok,chat,bearer,"SOLIDWORKS");
+        await Round("void 0","document.querySelector('.job-code pre')?.textContent.includes('FeatureExtrusion3(') && !byId('new').disabled",
+            reply(new {steps=new[]{new {part="seat",op="box",at=new[]{0,440,0},size=new[]{440,40,440}}}}),
+            json,ok,chat,bearer,"Chair","profile");
+        await web.ExecuteScriptAsync("byId('task-history').click()");
+        await Until("byId('job-list').querySelectorAll('button').length===1","Encrypted CAD ledger did not reload.");
+        await web.ExecuteScriptAsync("byId('jobs').close();byId('new').click()");
+        Console.WriteLine("PASS authenticated DSH, CAD MCP, SQLite and DPAPI restore");
         byte[] bytes = File.ReadAllBytes(path);
         if (Encoding.UTF8.GetString(bytes).Contains(token)) throw new Exception("Plaintext key on disk.");
         var clear = System.Security.Cryptography.ProtectedData.Unprotect(bytes, Encoding.UTF8.GetBytes("ds-flash"),

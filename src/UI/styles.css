@@ -443,3 +443,22 @@ dialog.config[open] { display:flex; flex-direction:column }
   #cad-modes { padding-block:1px }
   #cad-modes button { height:25px }
 }
+#need-api { display:flex; align-items:center; gap:6px; padding:8px 13px; background:#fff3ed; color:#923817; font-size:13px }
+#need-api .text-action { white-space:nowrap; margin-left:auto }
+.plan-scene { background:radial-gradient(ellipse at 45% 40%,#fff,#eaf0fa); border-radius:10px; margin-bottom:6px }
+.plan-scene canvas { display:block; width:100%; height:clamp(155px,24vh,245px); touch-action:none; cursor:grab }
+.plan-scene canvas:active { cursor:grabbing }
+.preview-strip { display:flex; justify-content:space-between; align-items:center; padding:0 12px 6px; color:#556d90; font-size:12px }
+.preview-strip button { font-size:12px; padding:4px 0 }
+.cad-card { overflow-wrap:anywhere }
+.cad-card summary { justify-content:space-between }
+.param-list label { display:grid; grid-template-columns:minmax(0,1fr) minmax(70px,32%) 38px; align-items:center; gap:7px; padding-block:4px; font-size:13px }
+.param-list input { border:1px solid #cfdbeb; min-width:0; width:100%; font:inherit; text-align:right; border-radius:6px; padding:6px 5px; color:#173d72 }
+.param-list input:disabled { background:#edf2fa }
+.param-list .text-action { font-size:13px; margin:8px 0 }
+.plan-note,.plan-list { font-size:13px; line-height:1.75; color:#455b79; padding:3px 0 9px }
+.plan-list button { text-align:left; width:100%; gap:9px; font-size:13px; line-height:1.6; border-radius:6px; padding:6px 4px; justify-content:flex-start; white-space:normal }
+.plan-list b { color:#2460c7; font:12px Consolas,monospace }
+.plan-list small,.param-list small { display:block; font-size:12px; font-weight:400 }
+.plan-list button:hover { background:#e7effc }
+.plan-list,.job-steps,.job-checks { overflow:auto; max-height:36vh }

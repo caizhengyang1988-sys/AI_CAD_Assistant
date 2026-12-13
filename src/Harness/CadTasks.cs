@@ -3,6 +3,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Web.Script.Serialization;
 using System.Security.Cryptography;
 
 namespace CadAssistant
@@ -29,11 +30,26 @@ namespace CadAssistant
         private bool disposed;
 
         internal CadTasks(string directory, SettingsStore store, SolidWorksBridge bridge, ICadDialogs parent,
-            Action<string, object> send, Func<ExecutionPolicy> policy)
+            Action<string, object> send, Func<ExecutionPolicy> policy, System.Net.Http.HttpClient transport = null)
         {
             root = Path.Combine(directory, "Harness");
-            chat = new ChatController(directory, send);
+            chat = new ChatController(directory, send, transport);
             settings = store; sw = bridge; dialogs = parent; reply = send; permissions = policy;
+        }
+        private static string GeometryKey(PartPlan p)
+        {
+            // IDs, colours and labels may change without fixing a failed shape.
+            return new JavaScriptSerializer().Serialize(p.steps.Select(s => new
+            {
+                s.op,
+                s.axis,
+                s.at,
+                s.size,
+                s.holes,
+                s.radius,
+                s.points,
+                s.sections
+            }).ToArray());
         }
         private TaskLedger Ledger() => new TaskLedger(root, (bytes, context, write) => write ?
             ProtectedData.Protect(bytes, context, DataProtectionScope.CurrentUser) :
@@ -61,25 +77,76 @@ namespace CadAssistant
                         name = j.plan.Name,
                         size = j.plan.Size
                     }).ToArray();
-                    if (op == "cad.plan")
+                    if (op == "cad.plan" || op == "cad.repair" || op == "cad.prepare")
                     {
                         if (mode != "preview" && mode != "build") throw new InvalidOperationException("请先选择建模模式。");
                         var profile = settings.Model(model);
+                        profile.RequireApi();
                         if (profile.contextId != contextId) throw new InvalidOperationException("模型配置已变化，请重新选择。");
-                        profile.Validate();
-                        var job = new CadJob();
-                        var offline = new Uri(profile.endpoint).Host == "api.deepseek.com" && string.IsNullOrEmpty(profile.key);
-                        job.model = offline ? "本地规则" : profile.options.name;
-                        job.engine = "DSH " + DshSession.Version;
-                        cancel.CancelAfter(TimeSpan.FromSeconds(Math.Min(profile.options.timeout, 180)));
-                        Func<string, string, CancellationToken, Task<string>> ask = null;
-                        if (!offline) ask = (rules, prompt, ct) => chat.AskPlan(profile, rules, prompt, ct);
-                        session = new DshSession(reply, line => { job.steps.Add(line); Progress(line); }, ask, cancel.Token);
-                        try { job.plan = await session.Plan(text, mode == "preview", offline ? "cad-local" : profile.options.modelId); }
+                        var job = new CadJob
+                        {
+                            version = "concept-v2",
+                            model = profile.options.name,
+                            context = contextId,
+                            engine = "DSH " + DshSession.Version,
+                            prompt = text,
+                            parent = ticket
+                        };
+                        if (op == "cad.prepare")
+                        {
+                            var prior = ledger.Get(ticket);
+                            prior.Code();
+                            if (mode != "build" || prior.state != "ready" || !prior.plan.preview || prior.plan.design == null)
+                                throw new InvalidOperationException("请先选择有效的预览任务。");
+                            job.prompt = prior.prompt;
+                            job.plan = prior.plan;
+                            job.plan.preview = false;
+                            job.model = prior.model;
+                            job.context = prior.context;
+                            job.steps.AddRange(prior.steps);
+                            job.steps.Add("用户选择准备运行 · 复用预览 " + prior.id + "，重新授权");
+                            job.hash = PartScript.Hash(PartScript.Emit(job.plan, job.id));
+                            ledger.Save(job, "ready", "已复用预览参数 · 等待执行");
+                            return job.View();
+                        }
+                        string revisionNote = null, failedGeometry = null;
+                        if (op == "cad.repair") using (Acquire())
+                            {
+                                var prior = ledger.Get(ticket);
+                                if (prior.state != "failed" || prior.repaired || prior.repairIssued || prior.checks == null || prior.plan.design == null || prior.context != contextId ||
+                                    prior.plan.preview || mode != "build") throw new InvalidOperationException("当前任务不适合自动修订。");
+                                prior.Code();
+                                job.prompt = prior.prompt;
+                                job.repaired = true;
+                                var feedback = prior.checks.Where(s => s.StartsWith("未通过")).Take(6).ToArray();
+                                if (feedback.Length == 0) throw new InvalidOperationException("缺少明确的失败记录。");
+                                prior.repairIssued = true;
+                                ledger.Save(prior, "failed", prior.message);
+                                text = job.prompt;
+                                failedGeometry = GeometryKey(prior.plan);
+                                revisionNote = "\n上次已明确核验失败。在新文档中重新规划，保留用户约束，不修改原件。仅参考下列失败反馈、尺寸和步骤。请纠正失效的几何操作，不能只更改名称或外观。\n" +
+                                    string.Join("\n", feedback) + "\n" + string.Join(", ", prior.plan.design.parameters.Select(s => s.id + "=" + PartPlan.Fmt(s.value))) +
+                                    "\n" + string.Join("\n", prior.plan.steps.Select((s, i) => "F" + (i + 1) + " " + s.part + "/" + s.op + " " + s.axis +
+                                        " at(" + string.Join(",", s.at.Select(PartPlan.Fmt)) + ") size(" + string.Join(",", s.size.Select(PartPlan.Fmt)) + ")"));
+                                job.steps.Add("修订上一项未通过的任务 " + prior.id + "，不覆盖原件");
+                            }
+                        cancel.CancelAfter(TimeSpan.FromSeconds(Math.Min(profile.options.timeout * 6, 900)));
+                        session = new DshSession(reply, line => { job.steps.Add(line); Progress(line); }, async (rules, prompt, ct) =>
+                        {
+                            using (var call = CancellationTokenSource.CreateLinkedTokenSource(ct))
+                            {
+                                call.CancelAfter(TimeSpan.FromSeconds(profile.options.timeout));
+                                try { return await chat.AskPlan(profile, rules, prompt, call.Token); }
+                                catch (Exception) when (call.IsCancellationRequested) { throw new InvalidOperationException("模型调用超时或已停止，请检查超时设置。"); }
+                            }
+                        }, cancel.Token);
+                        try { job.plan = await session.Plan(text, mode == "preview", profile.options.modelId, revisionNote); }
                         finally { session = null; }
                         cancel.Token.ThrowIfCancellationRequested();
+                        if (failedGeometry != null && failedGeometry == GeometryKey(job.plan))
+                            throw new InvalidOperationException("模型未改变失败的几何方案，已停止。请修改要求后重新生成。");
                         job.hash = PartScript.Hash(PartScript.Emit(job.plan, job.id));
-                        job.steps.Add("已检查单位、建模步骤和脚本摘要");
+                        job.steps.Add("已检查几何参数、部件依赖和脚本摘要");
                         ledger.Save(job, "ready", job.plan.preview ? "仅生成 · 未执行" : "已生成 · 等待执行");
                         return job.View();
                     }
@@ -140,6 +207,7 @@ namespace CadAssistant
         {
             if (job.state != "ready" || job.plan.preview) throw new InvalidOperationException("此任务仅供预览或已处理，不会再次运行。");
             if (ledger.Pending() != null) throw Review();
+            if (job.plan.design == null) throw new InvalidOperationException("旧版脚本请先用已配置的模型重新生成。");
             await sw.Refresh();
             if (!sw.Online) return new { connect = true };
             Progress("检查目标进程和空白零件模板");

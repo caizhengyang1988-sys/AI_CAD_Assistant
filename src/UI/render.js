@@ -94,7 +94,7 @@ window.Views = (() => {
     const reply = node('div','reply');
     const header = node('div','who');
     const profile = t.profileId && Models.all().find(p => p.id === t.profileId);
-    header.append(profile && t.model!=='本地规则' ? modelIcon(profile.options.icon) : image('brand.svg'),
+    header.append(profile ? modelIcon(profile.options.icon) : image('brand.svg'),
       node('span','author',t.model), node('small','', !t.profileId ? '旧版演示' :
         t.ms ? (t.ms / 1000).toFixed(1) + ' 秒' : ''));
     if (t.body) header.append(tool('复制回复','copy',() => events.copy(t.body)));

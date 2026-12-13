@@ -95,6 +95,19 @@ def verify(browser, width=548, height=815):
             page.mouse.move(5, 5)
             page.screenshot(path=str(Path(os.environ['CAPTURE_DIR']) / (str(width) + name + '.png')))
 
+    for mode in ('chat','preview','build'):
+        el('[data-mode='+mode+']').click()
+        el('#prompt').fill('生成一把椅子')
+        el('#prompt').press('Enter')
+        expect(el('#need-api')).to_contain_text('API 地址和 Key 尚未配置')
+        expect(el('#prompt')).to_have_value('生成一把椅子')
+    assert page.evaluate("!events.includes('cad.plan') && !chatRequests.length")
+    el('#setup-api').click()
+    expect(el('#api-dialog')).to_be_visible()
+    page.keyboard.press('Escape')
+    el('#hide-api').click()
+    el('[data-mode=chat]').click()
+    el('#prompt').fill('')
     assert el('#sw-status').bounding_box()['x'] < el('#permission').bounding_box()['x']
     expect(el('#sw-label')).to_have_text('未连接SOLIDWORKS')
     expect(el('#permission-label')).to_have_text('执行前确认')
@@ -193,6 +206,7 @@ def verify(browser, width=548, height=815):
     el('#api-save').click()
     expect(el('#api-feedback')).to_contain_text('高级参数')
     el('#api-temperature').fill('0.5')
+    el('#api-key').fill('test-key')
     el('#api-test').click()
     expect(el('#api-feedback')).to_contain_text('连接成功')
     el('#api-save').click()

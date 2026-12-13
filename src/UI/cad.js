@@ -20,8 +20,8 @@ window.CadUI = (() => {
     for (const el of document.querySelectorAll('[data-mode],#task-history,#cad-example,.job-action'))
       el.disabled = busy;
     if (mode !== 'chat') {
-      $('prompt').placeholder = mode === 'preview' ? '描述新零件，生成可导出的脚本' :
-        '描述新零件，将按右下角权限运行';
+      $('prompt').placeholder = mode === 'preview' ? '描述产品，先查看方案与脚本' :
+        '描述产品，将按右下角权限新建零件';
     }
   }
   function view(job,turn,copy) {
@@ -33,7 +33,7 @@ window.CadUI = (() => {
     const rows=node('div','cad-fields');
     for(const [a,b] of [['草图',job.sketch],['盲拉伸',job.depth],['目标体积',job.volume+' mm³']])
       rows.append(node('span','',a),node('b','',b));
-    card.append(rows);
+    if(!job.design)card.append(rows);
     function fold(label,content,open=false) {
       const section=node('details');
       const summary=node('summary','',label);
@@ -42,11 +42,66 @@ window.CadUI = (() => {
       section.open=open;
       card.append(section);
     }
+    if(job.design){
+      const d=job.design,scene=node('div','plan-scene');
+      const selectFeature=PlanView(scene,job.features);
+      card.append(scene);
+      const note=node('div','plan-note');
+      note.append(node('p','',d.summary),node('p','','假设与简化 · '+(d.assumptions||'无额外说明')));
+      if(job.repaired)note.append(node('p','','修订自 '+job.parent));
+      fold('需求分析',note);
+      const edits=node('div','param-list'),controls=[];
+      for(const a of d.parameters){
+        const label=node('label'),title=node('span','',a.label),field=node('input');
+        field.type='number';field.step='any';field.required=true;field.value=a.value;
+        field.disabled=a.source==='derived';
+        if(a.formula)title.append(node('small','',a.id+' = '+a.formula));
+        else title.append(node('small','',a.id));
+        label.append(title,field,node('small','',({user:'指定',estimate:'估算',derived:'计算'})[a.source]));
+        edits.append(label);controls.push([a,field]);
+      }
+      edits.append(button('按修改值重新规划',()=>{
+        const changes=[];
+        for(const [a,f] of controls){
+          if(!f.validity.valid || !Number.isFinite(f.valueAsNumber))return events.toast('请填写有效尺寸');
+          if(f.valueAsNumber!==a.value)changes.push(a.label+'（'+a.id+'）改为 '+f.value+' mm');
+        }
+        if(!changes.length)return events.toast('请先修改一项指定或估算尺寸');
+        events.edit(turn,false,changes.join('，')+'。按照新尺寸联动更新相关部件。');
+      },'text-action job-action'));
+      fold('设计参数 · '+d.parameters.length+' 项 / mm',edits);
+      const plan=node('div','plan-list');
+      const name=id=>d.parts.find(p=>p.id===id)?.name||id;
+      const names={box:'矩形拉伸',profile:'轮廓拉伸',cylinder:'圆柱拉伸',tube:'管状拉伸',loft:'放样',sweep:'圆截面扫描',cut:'切除',revolve:'旋转'};
+      for(const [i,s] of job.features.entries()){
+        const part=d.parts.find(c=>c.id===s.part);
+        const item=button('',()=>{selectFeature(i);scene.scrollIntoView({block:'nearest'});}),desc=node('span','',name(s.part)+' · '+names[s.op]);
+        desc.append(node('small','',s.axis+' 轴 · 中心 ('+s.at.join(', ')+')'+(s.size.length?' · '+s.size.join(' × '):'')+' mm'));
+        if(part?.after.length)desc.append(node('small','','依赖 '+part.after.map(name).join('、')));
+        if(part?.joins.length)desc.append(node('small','','允许搭接 '+part.joins.map(name).join('、')));
+        item.append(node('b','','F'+(i+1)),desc);plan.append(item);
+      }
+      plan.append(button('复制结构化计划',()=>copy(JSON.stringify({design:d,steps:job.features},null,2)),'text-action'));
+      fold('建模计划 · '+job.bodies+' 个实体',plan);
+    }
     if(turn.previous) {
       const diff=node('div','job-steps');
-      for(const [key,label] of [['name','零件'],['size','尺寸'],['sketch','草图'],['depth','盲拉伸']])
-        if(turn.previous[key]!==job[key])diff.append(node('p','',label+' · '+turn.previous[key]+' → '+job[key]));
-      if(!diff.children.length)diff.append(node('p','','几何参数未变化。此任务使用新的特征标识，旧授权不沿用。'));
+      const previous=turn.previous;
+      for(const [key,label] of [['name','零件'],['size',job.design?'部件与步骤':'尺寸'],['sketch',job.design?'方案':'草图'],['depth','盲拉伸']])
+        if(previous[key]!==job[key])diff.append(node('p','',label+' · '+previous[key]+' → '+job[key]));
+      if(previous.parameters && job.design){
+        const old=new Map(previous.parameters.map(p=>[p.id,p]));
+        for(const p of job.design.parameters){
+          const before=old.get(p.id);
+          if(!before || before.value!==p.value || before.label!==p.label)
+            diff.append(node('p','',(before?before.label+' '+before.value+' → ':'新增 ')+p.label+' '+p.value+' mm'));
+          old.delete(p.id);
+        }
+        for(const p of old.values())diff.append(node('p','','移除 '+p.label+' '+p.value+' mm'));
+        if(previous.sourceId!==turn.prepare)
+          diff.append(node('p','','模型已重新规划，请核对预览和脚本。'));
+      }
+      if(!diff.children.length)diff.append(node('p','','显示的方案与参数未变化。新任务使用独立标识，执行时重新核对权限。'));
       fold('与上一版比较',diff);
     }
     if (job.checks?.length) {
@@ -69,8 +124,12 @@ window.CadUI = (() => {
     const actions=node('div','actions');
     const add=(name,fn,primary=false)=>actions.append(button(name,fn,'action job-action'+(primary?' primary':'')));
     const resume=op=>events.action(turn,op);
-    if(job.state==='ready' && job.preview)add('准备运行',()=>events.edit(turn,true),true);
-    if(job.state==='ready' && !job.preview)add('继续运行',()=>resume('run'),true);
+    if(job.design && job.state==='ready' && job.preview)add('准备运行',()=>{
+      if([...card.querySelectorAll('.param-list input')].some((el,i)=>el.valueAsNumber!==job.design.parameters[i].value))
+        return events.toast('有未应用的修改，请先按修改值重新规划');
+      events.edit(turn,true);
+    },true);
+    if(job.design && job.state==='ready' && !job.preview)add('继续运行',()=>resume('run'),true);
     if(unknown(job)){
       add('只读核对',()=>resume('verify'),true);
       add('人工结束',()=>resume('resolve'));
@@ -114,8 +173,8 @@ window.CadUI = (() => {
     try {
       turn.error='';
       if(op==='plan') {
-        progress('正在核对形状、尺寸与单位…');
-        turn.job=await request('plan',{text:turn.text,mode:turn.cad,model:p.id,contextId:p.contextId});
+        progress('正在分解需求和估算尺寸…');
+        turn.job=await request(turn.prepare?'prepare':'plan',{text:turn.text,mode:turn.cad,model:p.id,contextId:p.contextId,ticket:turn.prepare});
         turn.model=turn.job.model;
         if(turn.job.preview || turn.cad!=='build' || signal.aborted)return;
         op='run';
@@ -130,6 +189,17 @@ window.CadUI = (() => {
         if(result.connect)throw new Error('连接已断开，请核对后继续。');
       }
       turn.job=result;
+      // Never replay a sent/uncertain job. Only a definitive measured failure
+      // may initiate one new design, with a fresh ID, hash and authorization.
+      if(op==='run' && result.state==='failed' && !result.repaired && !signal.aborted && p?.hasKey && turn.profileId===p.id){
+        progress('核验未通过，保留现场并规划一次修订…');
+        const revision=await request('repair',{ticket:result.id,model:p.id,contextId:p.contextId,mode:'build'});
+        turn.job=revision;
+        if(revision.preview || signal.aborted)return;
+        progress('重新核验权限，在新零件中执行修订…');
+        const retry=await request('run',{ticket:revision.id});
+        if(!retry.connect)turn.job=retry;
+      }
     } catch(e) {turn.error=e.message;}
     finally {
       running=false;turn.progress='';
@@ -165,7 +235,7 @@ window.CadUI = (() => {
     for(const el of document.querySelectorAll('[data-mode]'))el.onclick=()=>select(el.dataset.mode);
     $('task-history').onclick=recent;
     $('cad-example').onclick=()=>{
-      select('preview');events.prompt('新建一个边长 10 mm 的正方体，使用草图和拉伸凸台。');
+      select('preview');events.prompt('生成一把带扶手和五爪底座的办公椅。');
     };
   }
   return {start,select,sync,render,work,mode:()=>mode};

@@ -1,6 +1,7 @@
 Imports System.Math
 Public Module Program
     Public Application As New CadStub
+    Public ConceptApp As New ConceptStub
     Public Sub Main()
         PartCube.main()
         Application.Check(10, 10, 10, False)
@@ -9,6 +10,25 @@ Public Module Program
         PartCylinder.main()
         Application.Check(10, 10, 20, True)
         Console.WriteLine("PASS three translated SWBasic bodies on VB late binding double")
+        PartAirlinerv2.main()
+        ConceptApp.Check()
+        PartBoxv2.main()
+        ConceptApp.Check()
+        PartBracketv2.main()
+        ConceptApp.Check()
+        PartCarv2.main()
+        ConceptApp.Check()
+        PartChairv2.main()
+        ConceptApp.Check()
+        PartCubev2.main()
+        ConceptApp.Check()
+        PartCupv2.main()
+        ConceptApp.Check()
+        PartCylinderv2.main()
+        ConceptApp.Check()
+        PartLampv2.main()
+        ConceptApp.Check()
+        Console.WriteLine("PASS nine concept scripts on late-binding VB double")
     End Sub
     Public Sub Failure(message As String)
         Throw New Exception(message)

@@ -54,10 +54,10 @@ namespace CadAssistant
             if (o.topP.HasValue) args[o.protocol == "gemini" ? "topP" : "top_p"] = o.topP;
         }
 
-        private static Map Body(ModelOptions o, ChatLine[] lines, bool probe)
+        private static Map Body(ModelOptions o, ChatLine[] lines, bool probe, string instructions)
         {
             var data = new Map();
-            string system = probe ? "" : (o.system ?? "").Trim();
+            string system = probe ? "" : (instructions ?? o.system ?? "").Trim();
             if (o.protocol == "gemini")
             {
                 data["contents"] = lines.Select(m => new { role = m.role == "user" ? "user" : "model",
@@ -101,16 +101,14 @@ namespace CadAssistant
             return data;
         }
 
-        internal static HttpRequestMessage Request(Profile p, ChatLine[] lines, bool probe, WebSearch search, object[] continuation = null)
+        internal static HttpRequestMessage Request(Profile p, ChatLine[] lines, bool probe, WebSearch search, object[] continuation = null, string instructions = null)
         {
-            p.Validate();
+            p.RequireApi();
             var o = p.options;
             string auth = o.auth;
             if (auth == "auto") auth = o.protocol == "anthropic" ? "x-api-key" :
                 o.protocol == "gemini" ? "x-goog-api-key" : "bearer";
             var target = new Uri(Url(p));
-            if (target.Host == "api.deepseek.com" && (p.key.Length == 0 || auth == "none"))
-                throw new ChatError("请先在模型配置中填写 DeepSeek API Key 并启用鉴权。");
             var request = new HttpRequestMessage(HttpMethod.Post, target);
             if (auth != "none" && p.key.Length > 0)
             {
@@ -120,7 +118,7 @@ namespace CadAssistant
             if (o.protocol == "anthropic") request.Headers.Add("anthropic-version", "2023-06-01");
             request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue(o.stream ? "text/event-stream" : "application/json"));
             request.Headers.ExpectContinue = false;
-            var body = Body(o, lines, probe);
+            var body = Body(o, lines, probe, instructions);
             if (continuation == null) search.Configure(body);
             else
             {

@@ -10,15 +10,13 @@ BRIDGE = FAKE_BRIDGE.replace("if (action === 'chat')", """
       window.calls.push(m);
       let result;
       switch(action) {
-        case 'reference':
-          result={shape:'cylinder',offline:false,preview:true,context:'cylinder rule: test'};
-          if(id==='cancel') {receive('dshStop',{id});return;}
-          break;
         case 'infer':
-          result={candidate:'{"shape":"cylinder","mm":[10,20],"intent":"preview"}'};
-          break;
-        case 'validate':
-          result={valid:true,receipt:'test',shape:'cylinder'};break;
+          if(id==='cancel') {receive('dshStop',{id});return;}
+          result={candidate:'{}'};break;
+        case 'review':
+          result=seq===2?{stage:'design',design:{title:'测试',skills:['furniture-design']}}:
+            {stage:'valid',receipt:'test'};break;
+        case 'skills':result={ok:true};break;
         case 'submit':
           result={accepted:true};break;
         case 'fault': case 'done': case 'exhausted':
@@ -54,11 +52,11 @@ with sync_playwright() as p:
             return messages
 
         assert len(run("wrong", "fault")) == 1
-        assert len(run("cancel", "reference")) == 1
-        msgs = run("next", "done")
-        assert [m["action"] for m in msgs] == ["reference", "infer", "validate", "submit", "done"]
-        assert 'cylinder rule: test' in msgs[1]["instruction"]
-        assert msgs[3]["steps"] == ['newPart', 'frontPlane', 'circle', 'blindBoss', 'rebuild']
+        assert len(run("cancel","infer"))==1
+        msgs=run("next","done")
+        assert [m["action"] for m in msgs]==["infer","review","skills","infer","review","submit","done"]
+        assert "furniture-design" in msgs[2]["skills"]
+        assert "靠背" in msgs[3]["instruction"]
         assert msgs[-1]["version"] == "0.2.2-rc.5"
         page.evaluate("window.CadDshBundle={...CadDshBundle,worker:CadDshBundle.worker+' '}")
         assert len(run("corrupt", "fault")) == 1

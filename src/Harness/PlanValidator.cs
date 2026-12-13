@@ -1,42 +1,226 @@
 using System;
 using System.Linq;
+using System.Collections.Generic;
+using System.Text.RegularExpressions;
 using System.Web.Script.Serialization;
 using Map = System.Collections.Generic.Dictionary<string, object>;
 
 namespace CadAssistant
 {
-    // Independent host-side check only. Planning, tool selection, retries
-    // and operation ordering are driven by the bundled DSH agent loop.
     internal static class PlanValidator
     {
-        internal static PartPlan ValidateCandidate(string text, PartPlan expected)
+        internal static void Need(bool condition, string why) { if (!condition) throw new InvalidOperationException(why); }
+        internal static Map Parse(string raw)
         {
-            text = (text ?? "").Trim();
-            if (text.StartsWith("\u0060\u0060\u0060") && text.EndsWith("\u0060\u0060\u0060") && text.Length > 6)
-                text = text.Substring(3, text.Length - 6).Trim();
-            if (text.StartsWith("json", StringComparison.OrdinalIgnoreCase)) text = text.Substring(4).Trim();
-            Map m;
-            try { m = new JavaScriptSerializer { MaxJsonLength = 2048, RecursionLimit = 5 }.DeserializeObject(text) as Map; }
-            catch (Exception) { return null; }
-            string action = ChatProtocol.Text(m, "intent");
-            if (action == "clarify") throw new InvalidOperationException("模型认为需求尚不明确。请核对形状、单位和尺寸，并仅描述一个新实体。");
-            if ((action != "preview" && action != "build") || m.Count != 3) return null;
-            var items = ChatProtocol.Items(ChatProtocol.Get(m, "mm"));
-            if (items.Length != expected.mm.Length || items.Any(x => !(x is int || x is decimal || x is double))) return null;
-            PartPlan candidate;
-            try
+            raw = (raw ?? "").Trim();
+            if (raw.StartsWith("```") && raw.EndsWith("```") && raw.Length >= 6)
+                raw = Regex.Replace(raw.Substring(3, raw.Length - 6), @"^json\s*", "", RegexOptions.IgnoreCase).Trim();
+            Need(raw.Length > 1 && raw.Length <= 96000, "请输出一个完整 JSON 对象。");
+            try { return Object(new JavaScriptSerializer { RecursionLimit = 20 }.DeserializeObject(raw)); }
+            catch (Exception) { throw new InvalidOperationException("JSON 解析失败。请缩短计划并只输出完整 JSON。"); }
+        }
+        internal static Map Object(object value) => value as Map ?? throw new InvalidOperationException("需要 JSON 对象。");
+        internal static object Get(Map m, string k) => ChatProtocol.Get(m, k);
+        internal static string Text(Map m, string k) => ChatProtocol.Text(m, k).Trim();
+        private static string Field(Map m, string k, int max = 64)
+        {
+            var s = Text(m, k);
+            Need(s.Length > 0 && s.Length <= max && !s.Any(char.IsControl), "请检查 " + k + "，需要简短非空字符串。");
+            return s;
+        }
+        internal static object[] List(Map m, string k, int min = 0, int max = 64)
+        {
+            var arr = Get(m, k) as object[];
+            Need((arr != null || !m.ContainsKey(k)) && (arr?.Length ?? 0) >= min && (arr?.Length ?? 0) <= max, k + " 数组长度须为 " + min + " 至 " + max);
+            return arr ?? Array.Empty<object>();
+        }
+        private static string[] Words(Map m, string k) => List(m, k).Select(x => x as string ?? "").Distinct().ToArray();
+        private static string Id(Map m)
+        {
+            string id = Field(m, "id", 32);
+            Need(Regex.IsMatch(id, @"^[a-zA-Z][a-zA-Z0-9_]*$") && id != "i" && id != "sin" && id != "cos" && id != "sqrt", "id 须为英文字母开头的唯一标识，i 保留给阵列。");
+            return id;
+        }
+        private static void Fields(Map m, string names)
+        {
+            var extra = m.Keys.Except(names.Split(' ')).FirstOrDefault();
+            Need(extra == null, "不支持字段 " + extra + "，请使用规定的参数。");
+        }
+        internal static Design ReadDesign(Map m)
+        {
+            Fields(m, "title summary assumptions intent skills parameters parts");
+            var d = new Design { title = Field(m, "title"), summary = Field(m, "summary", 600), assumptions = Text(m, "assumptions"), intent = Field(m, "intent"), skills = Words(m, "skills") };
+            Need(d.intent == "build" || d.intent == "preview", "intent 必须是 build 或 preview。");
+            Need(d.skills.Length <= 6 && d.assumptions.Length <= 600, "技能或假设过多。");
+            var vars = new Dictionary<string, decimal>();
+            d.parameters = List(m, "parameters", 1, 48).Select(Object).Select(x =>
             {
-                candidate = new PartPlan
+                Fields(x, "id label source formula value");
+                var a = new Dimension { id = Id(x), label = Field(x, "label"), source = Field(x, "source"), formula = Text(x, "formula") };
+                Need(!vars.ContainsKey(a.id), "重复尺寸 " + a.id);
+                Need(new[] { "user", "estimate", "derived" }.Contains(a.source) && (a.source == "derived") == (a.formula.Length > 0), "参数来源须为 user、estimate 或带 formula 的 derived。");
+                a.value = Formula.Eval(a.source == "derived" ? a.formula : Get(x, "value"), vars);
+                Need(Math.Abs(a.value) <= 100000, "参数超出 100 m 范围。");
+                vars.Add(a.id, a.value); return a;
+            }).ToArray();
+            var done = new HashSet<string>();
+            d.parts = List(m, "parts", 1, 48).Select(Object).Select(x =>
+            {
+                Fields(x, "id name after joins");
+                var c = new Component { id = Id(x), name = Field(x, "name"), after = Words(x, "after"), joins = Words(x, "joins") };
+                Need(c.after.All(done.Contains) && c.joins.All(t => t == c.id || done.Contains(t)), c.id + " 仅能依赖已列出的部件。");
+                Need(done.Add(c.id), "部件 id 重复 " + c.id);
+                return c;
+            }).ToArray();
+            return d;
+        }
+
+        internal static PartPlan ReadPlan(Design d, Map m, bool preview)
+        {
+            Fields(m, "steps");
+            var vars = d.parameters.ToDictionary(x => x.id, x => x.value);
+            var expanded = new List<SolidStep>();
+            var complete = new HashSet<string>();
+            var solids = new HashSet<string>();
+            var steps = List(m, "steps", 1, 96);
+            int index = 0, complexity = 0;
+            foreach (var raw in steps)
+            {
+                index++;
+                try
                 {
-                    shape = ChatProtocol.Text(m, "shape"),
-                    mm = items.Select(x => Convert.ToDecimal(x)).ToArray(),
-                    preview = expected.preview || action == "preview"
-                };
+                    var s = Object(raw);
+                    var part = d.parts.FirstOrDefault(x => x.id == Text(s, "part"));
+                    Need(part != null, "未知部件 " + Text(s, "part"));
+                    Need(part.after.All(complete.Contains), "请先构建 " + string.Join(",", part.after));
+                    decimal copies = s.ContainsKey("count") ? Formula.Eval(Get(s, "count"), vars) : 1;
+                    Need(copies >= 1 && copies <= 48 && (int)copies == copies && expanded.Count + copies <= 128, "单组阵列限 48，展开后最多 128 步。");
+                    var group = new HashSet<string>();
+                    for (int i = 0; i < copies; i++)
+                    {
+                        vars["i"] = i;
+                        var f = ReadStep(s, vars);
+                        Need(f.op != "cut" || complete.Contains(part.id), "切除前须先创建该部件。");
+                        if (f.op != "cut") complete.Add(part.id);
+                        complexity += 1 + f.points.Length + f.holes.Length + f.sections.Length * 5;
+                        Need(complexity <= 1500, "几何数据量过大，请简化。");
+                        Need(group.Add(new JavaScriptSerializer().Serialize(f)), "阵列重复，请通过变量 i 改变坐标。");
+                        if (f.op != "cut") Need(solids.Add(new JavaScriptSerializer().Serialize(new { f.op, f.axis, f.at, f.size, f.points, f.sections, f.holes, f.radius })),
+                            "重复创建相同实体，请检查位置、数量及阵列间距。");
+                        expanded.Add(f);
+                    }
+                    vars.Remove("i");
+                }
+                catch (InvalidOperationException e) { throw new InvalidOperationException("第 " + index + " 步 · " + e.Message); }
             }
-            catch (OverflowException) { return null; }
-            if (!expected.Same(candidate)) return null;
-            candidate.Validate();
-            return candidate;
+            Need(d.parts.All(x => complete.Contains(x.id)), "缺少部件 " + string.Join(",", d.parts.Where(x => !complete.Contains(x.id)).Select(x => x.id)));
+            return new PartPlan { design = d, steps = expanded.ToArray(), shape = "concept", preview = preview || d.intent == "preview" };
+        }
+        private static SolidStep ReadStep(Map m, Dictionary<string, decimal> vars)
+        {
+            var f = new SolidStep { part = Field(m, "part"), op = Field(m, "op"), axis = Text(m, "axis").ToUpperInvariant(), color = Text(m, "color") };
+            if (f.axis == "") f.axis = "Z";
+            Need(f.N >= 0 && f.axis.Length == 1, "轴向须为 X、Y 或 Z。");
+            Need(f.color == "" || Regex.IsMatch(f.color, "^#[0-9A-Fa-f]{6}$"), "颜色格式应为 #RRGGBB。");
+            Func<object, decimal> eval = x => Formula.Eval(x, vars);
+            Func<string, decimal[][]> matrix = k => List(m, k).Select(a =>
+            {
+                Need(a is object[] && ((object[])a).Length <= 5, k + " 需要二维数字数组。"); return ((object[])a).Select(eval).ToArray();
+            }).ToArray();
+            f.at = List(m, "at", 3, 3).Select(eval).ToArray();
+            f.size = List(m, "size", 0, 3).Select(eval).ToArray();
+            f.points = matrix("points"); f.holes = matrix("holes"); f.sections = matrix("sections");
+            f.radius = m.ContainsKey("radius") ? eval(Get(m, "radius")) : 0;
+            var a = f.size;
+            Need(a.All(v => v >= .01m && v <= 100000) && f.at.All(v => Math.Abs(v) <= 100000), "尺寸需在 0.01–100000 mm 之间，坐标限 ±100000 mm。");
+            Need(f.points.Concat(f.sections).Concat(f.holes).SelectMany(v => v).All(x => Math.Abs(x) <= 100000), "局部几何尺寸超出范围。");
+            string allowed = "part op axis at color count ";
+            switch (f.op)
+            {
+                case "box":
+                    Fields(m, allowed + "size holes radius");
+                    Need(a.Length == 3 && f.radius >= 0 && 2 * f.radius < Math.Min(a[f.U], a[f.V]), "矩形需要 XYZ 三维尺寸，圆角半径小于半宽。"); break;
+                case "cylinder":
+                case "tube":
+                    Fields(m, allowed + "size");
+                    Need(f.op == "cylinder" ? a.Length == 2 : a.Length == 3 && a[0] > a[1], "圆柱为 [直径,长度]，圆管为 [外径,内径,长度]。"); break;
+                case "cut":
+                    Fields(m, allowed + "size points");
+                    Need(f.points.Length > 0 ? a.Length == 1 : a.Length == 2, "切除为圆孔 [直径,深度] 或多边形 [深度]。");
+                    if (f.points.Length > 0) Polygon(f.points); break;
+                case "profile":
+                    Fields(m, allowed + "size points holes"); Need(a.Length == 1, "轮廓需 [深度]。"); Polygon(f.points); break;
+                case "revolve":
+                    Fields(m, allowed + "points"); Polygon(f.points);
+                    Need(f.points.All(p => p[0] >= 0), "旋转轮廓半径不能为负。"); break;
+                case "loft":
+                    Fields(m, allowed + "sections");
+                    Need(f.sections.Length >= 2 && f.sections.Length <= 12, "放样需要 2 至 12 个截面。");
+                    decimal last = decimal.MinValue;
+                    foreach (var p in f.sections)
+                    {
+                        Need(p.Length == f.sections[0].Length && (p.Length == 4 || p.Length == 5) && p[0] > last && p.Skip(3).All(k => k >= .01m), "截面须依轴向升序，统一为圆形或矩形。"); last = p[0];
+                    }
+                    break;
+                case "sweep":
+                    Fields(m, allowed + "size points");
+                    Need(a.Length == 1 && (f.points.Length == 2 || f.points.Length == 3) && f.points.All(p => p.Length == 2), "圆截面扫描需 [直径] 和两个端点或三点圆弧。");
+                    Need(f.points.Length == 2 ? !f.points[0].SequenceEqual(f.points[1]) : Math.Abs(Cross(f.points[0], f.points[1], f.points[2])) > .000001m, "路径退化。"); break;
+                default: throw new InvalidOperationException("不支持的操作 " + f.op + "，请用可用操作分解。");
+            }
+            foreach (var p in f.holes)
+            {
+                Need(p.Length == 3 && p[2] >= .01m, "孔为 [u,v,直径]。");
+                if (f.op == "box")
+                {
+                    decimal dx = Math.Abs(p[0]) - a[f.U] / 2 + f.radius, dy = Math.Abs(p[1]) - a[f.V] / 2 + f.radius;
+                    double distance = Math.Sqrt((double)(Math.Max(dx, 0) * Math.Max(dx, 0) + Math.Max(dy, 0) * Math.Max(dy, 0))) +
+                        (double)Math.Min(Math.Max(dx, dy), 0) - (double)f.radius;
+                    Need(distance + (double)p[2] / 2 < 0, "孔超出矩形或圆角边界。");
+                }
+                else CheckHole(f.points, p);
+                foreach (var q in f.holes.TakeWhile(q => q != p))
+                    Need(Math.Pow((double)(p[0] - q[0]), 2) + Math.Pow((double)(p[1] - q[1]), 2) > Math.Pow((double)(p[2] + q[2]) / 2, 2), "孔发生重叠。");
+            }
+            return f;
+        }
+        // Even-odd containment plus distance to each edge works for concave profiles.
+        private static void CheckHole(decimal[][] ring, decimal[] p)
+        {
+            bool inside = false;
+            for (int i = 0; i < ring.Length; i++)
+            {
+                var a = ring[i]; var b = ring[(i + 1) % ring.Length];
+                decimal dx = b[0] - a[0], dy = b[1] - a[1], x = p[0] - a[0], y = p[1] - a[1];
+                if ((a[1] > p[1]) != (b[1] > p[1]) && x < dx * y / dy) inside = !inside;
+                decimal t = Math.Min(1, Math.Max(0, (x * dx + y * dy) / (dx * dx + dy * dy)));
+                x -= t * dx; y -= t * dy;
+                Need(4 * (x * x + y * y) > p[2] * p[2], "孔与轮廓边界相交。");
+            }
+            Need(inside, "孔超出多边形边界。");
+        }
+        private static decimal Cross(decimal[] a, decimal[] b, decimal[] c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+        private static bool Span(decimal[] a, decimal[] b, decimal[] p) => Enumerable.Range(0, 2).All(i => Math.Min(a[i], b[i]) <= p[i] && p[i] <= Math.Max(a[i], b[i]));
+        private static void Polygon(decimal[][] v)
+        {
+            int n = v.Length;
+            Need(n >= 3 && v.All(p => p.Length == 2), "轮廓至少三个二维点。");
+            decimal area = 0;
+            for (int i = 0; i < n; i++)
+            {
+                var a = v[i]; var b = v[(i + 1) % n];
+                Need(!a.SequenceEqual(b), "相邻顶点重合，不要重复首点。");
+                area += a[0] * b[1] - a[1] * b[0];
+                for (int j = i + 2; j < n; j++)
+                {
+                    if (i == 0 && j == n - 1) continue;
+                    var c = v[j]; var d = v[(j + 1) % n];
+                    var ab = Cross(a, b, c); var ad = Cross(a, b, d); var cd = Cross(c, d, a); var cb = Cross(c, d, b);
+                    Need(!((Math.Sign(ab) * Math.Sign(ad) < 0 && Math.Sign(cd) * Math.Sign(cb) < 0) ||
+                        ab == 0 && Span(a, b, c) || ad == 0 && Span(a, b, d) || cd == 0 && Span(c, d, a) || cb == 0 && Span(c, d, b)), "轮廓自交或顶点重复。");
+                }
+            }
+            Need(Math.Abs(area) > .000001m, "轮廓面积为零。");
         }
     }
 }

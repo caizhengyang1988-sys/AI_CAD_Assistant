@@ -1,0 +1,46 @@
+{
+  "design": {
+    "title": "cylinder",
+    "summary": "拉伸",
+    "assumptions": "未指定尺寸，按概念外形估算。",
+    "intent": "build",
+    "skills": [
+      "form-design"
+    ],
+    "parameters": [
+      {
+        "id": "D",
+        "label": "尺寸",
+        "source": "estimate",
+        "value": 10
+      }
+    ],
+    "parts": [
+      {
+        "id": "base",
+        "name": "主体",
+        "after": [],
+        "joins": []
+      }
+    ]
+  },
+  "geometry": {
+    "steps": [
+      {
+        "part": "base",
+        "op": "cylinder",
+        "at": [
+          0,
+          0,
+          0
+        ],
+        "axis": "Z",
+        "color": "#5481B8",
+        "size": [
+          10,
+          20
+        ]
+      }
+    ]
+  }
+}

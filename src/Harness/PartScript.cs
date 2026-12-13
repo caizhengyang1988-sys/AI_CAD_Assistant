@@ -18,9 +18,9 @@ namespace CadAssistant
 
         internal static string Emit(PartPlan plan, string id)
         {
+            if (plan.design != null) return ConceptScript.Emit(plan, id);
             plan.Validate();
-            // Legacy v0.6.0 ledger entries have no operations. New tasks
-            // reach this point only after DSH submits the approved template.
+            // v0.6.0 ledger entries have no operations. Only legacy reads use this branch.
             if (plan.operations != null && !plan.operations.SequenceEqual(new[] {
                 "newPart", "frontPlane", plan.Round ? "circle" : "rectangle", "blindBoss", "rebuild" }))
                 throw new InvalidOperationException("建模步骤与可用模板不符。");

@@ -12,16 +12,16 @@ namespace CadAssistant
     // runner only. The Windows application uses an isolated WebView2 worker.
     internal sealed class WorkerFixture
     {
-        private readonly Queue<string> outgoing = new Queue<string>();
+        private readonly System.Collections.Concurrent.BlockingCollection<string> outgoing = new System.Collections.Concurrent.BlockingCollection<string>();
         internal void Send(string type, object value)
         {
             if (type == "dshStart" || type == "dshResult")
-                outgoing.Enqueue(new JavaScriptSerializer().Serialize(new { type, value }));
+                outgoing.Add(new JavaScriptSerializer().Serialize(new { type, value }));
         }
 
         internal async Task<T> Pump<T>(Task<T> job, Func<string, Task> receive)
         {
-            if (outgoing.Count == 0) return await job;
+            if (job.IsCompleted) return await job;
             var root = new DirectoryInfo(AppDomain.CurrentDomain.BaseDirectory);
             while (root != null && !File.Exists(Path.Combine(root.FullName, "tests", "worker-fixture.mjs")))
                 root = root.Parent;
@@ -36,9 +36,10 @@ namespace CadAssistant
             {
                 try
                 {
-                    while (outgoing.Count > 0)
+                    while (!job.IsCompleted)
                     {
-                        input.WriteLine(outgoing.Dequeue());
+                        if (!outgoing.TryTake(out var frame, 50)) continue;
+                        input.WriteLine(frame);
                         var read = child.StandardOutput.ReadLineAsync();
                         if (await Task.WhenAny(read, Task.Delay(8000)) != read)
                             throw new TimeoutException("No response from DSH");

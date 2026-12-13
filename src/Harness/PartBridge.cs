@@ -80,7 +80,8 @@ namespace CadAssistant
             var tag = PartScript.Marker(job.id);
             var targets = docs.Where(d => string.IsNullOrEmpty((string)((dynamic)d).GetPathName()))
                 .Select(d => new { doc = d, boss = PartInspection.Find(d, tag) }).Where(x => x.boss != null).ToArray();
-            if (targets.Length != 1) throw new InvalidOperationException("未找到唯一的未保存目标零件。请检查脚本是否已执行、模板是否为空及拉伸特征是否已创建。");
+            if (targets.Length != 1) throw new InvalidOperationException("未找到唯一的未保存目标零件。请检查脚本是否已执行、模板是否为空及首个特征是否已创建。");
+            if (job.plan.design != null) return PartInspection.InspectConcept(targets[0].doc, application, job);
             return PartInspection.Measure(targets[0].doc, targets[0].boss, job.plan);
         }
         internal Task<Inspection> InspectAgain(CadJob job) => Call(() => { Check(); return VerifyPart(job, Documents()); });
