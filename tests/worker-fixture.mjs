@@ -9,7 +9,8 @@ const self={postMessage:m=>process.stdout.write(JSON.stringify({...m,id})+'\n')}
 runInNewContext(window.CadDshBundle.worker,{crypto,structuredClone,self,console,AbortController,AbortSignal,
   DOMException,setTimeout,clearTimeout,queueMicrotask,performance,TextEncoder,TextDecoder,URL,atob,btoa});
 for await(const line of createInterface({input:process.stdin})){
-  const {type,value}=JSON.parse(line);
+  // Windows .NET Framework can write a UTF-8 BOM when redirecting stdin.
+  const {type,value}=JSON.parse(line.replace(/^\uFEFF/,''));
   if(type==='dshStart' && value.version===window.CadDshBundle.version && !id){
     id=value.id;
     self.onmessage({data:{action:'start',...value}});
