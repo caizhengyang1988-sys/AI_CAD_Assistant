@@ -13,7 +13,12 @@ const result=await build({
   minify:true,write:false,legalComments:'none',metafile:true,
   define:{'import.meta.url':'"cad:embedded"', 'process.env.DSH_USER_AGENT_SUFFIX':'undefined',
     DSH_VERSION:JSON.stringify(version),'process.env.NODE_ENV':'"production"'},
-  banner:{js:'var setImmediate=(f,...a)=>setTimeout(f,0,...a);'},
+  // TypeScript's resource-management helper reads both symbols at startup.
+  // Some WebView2 versions and Node 22 VM contexts omit these well-known keys.
+  banner:{js:`var setImmediate=(f,...a)=>setTimeout(f,0,...a);
+for(const name of ["dispose","asyncDispose"]){
+  if(!Symbol[name])Object.defineProperty(Symbol,name,{value:Symbol("Symbol."+name)});
+}`},
   plugins:[{name:'cad-worker-bindings',setup(api){
     api.onResolve({filter:/^node:(?:async_hooks|util\/types|module|crypto|path)$/},
       ()=>({path:resolve('host-api.mjs')}));

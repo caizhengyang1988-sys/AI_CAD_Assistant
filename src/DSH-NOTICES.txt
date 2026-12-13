@@ -2,7 +2,7 @@ AI CAD Assistant | DeepSeek Harness embedded CAD worker
 
 https://github.com/deepseek-ai/deepseek-harness
 
-Worker SHA-256 cefb6fd30e6410a8c16eb2f61fa2063e6d03f947de53f0f8feecd4b387b78835
+Worker SHA-256 a7ac89324eb86b6f21807c1a4e33f36d011134a6866b5f896f6e7163278ddaf1
 
 @deepseek-ai/cordis@4.1.0
 @deepseek-ai/cordis-plugin-timer@1.2.0
