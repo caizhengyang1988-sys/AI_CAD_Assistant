@@ -429,7 +429,20 @@
   });
   window.addEventListener('resize', resizeInput);
   $('app').inert = true;
-  CadUI.start({button:setButton,copy:events.copy,toast,prompt:setPrompt,action:taskAction,
+  CadUI.start({button:setButton,copy:events.copy,toast,prompt:setPrompt,action:taskAction,configure:events.configure,
+    recheck:job=>{
+      const s=active(),p=Models.get(s.model);
+      if(busy||!configured(p))return;
+      const t={text:'复核原方案 · '+job.name,reviewOf:job.id,sourceName:job.name,
+        files:[],profileId:p.id,model:p.options.name,cad:'preview',state:'running'};
+      CadUI.select('preview');s.turns.push(t);store.save(true);redraw();
+      return taskAction(t,'recheck',p);
+    },
+    retry:t=>{
+      if(busy||input.value.trim())return toast('请先保留或清空草稿');
+      delete active().prepare;delete active().revising;
+      CadUI.select('preview');setPrompt(t.text);submit();
+    },
     edit:(t,run=false,changes='')=>{
       if(input.value.trim())return toast('请先保留或清空草稿');
       const j=t.job;

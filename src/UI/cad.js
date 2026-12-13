@@ -3,7 +3,7 @@
 window.CadUI = (() => {
   const $ = id => document.getElementById(id);
   const {node,button,icon} = Views;
-  const states = {ready:'已生成',verified:'核验通过',failed:'核验未通过',cancelled:'已取消',
+  const states = {draft:'待修订',ready:'已生成',verified:'核验通过',failed:'核验未通过',cancelled:'已取消',
     sent:'待核对',unknown:'待核对',closed:'人工结束'};
   const unknown = job => ['sent','unknown'].includes(job.state);
   let mode = 'chat', events, running = false;
@@ -46,6 +46,27 @@ window.CadUI = (() => {
       const d=job.design,scene=node('div','plan-scene');
       const selectFeature=PlanView(scene,job.features);
       card.append(scene);
+      const audit=job.review;
+      if(!audit && job.state==='ready')card.append(node('small','review-history','旧版任务 · 可按原始几何复核，复核后再准备运行。'));
+      if(audit){
+        const detail=node('div','review-detail');
+        detail.append(node('p','',audit.summary),
+          node('p','',job.bodies+' 个实体 · '+audit.islands+' 组空间连通区域 · '+(d.layout==='separate'?'按分立布局检查':'按整体连通检查')));
+        for(const issue of audit.issues)detail.append(node('p','review-issue',issue));
+        for(const line of audit.history)detail.append(node('p','review-history',line));
+        if(audit.mode==='image'){
+          const compare=button('查看复核四视图',()=>{
+            if(detail.querySelector('img')){detail.querySelector('img').remove();compare.textContent='查看复核四视图';return;}
+            try{
+              const pic=node('img');pic.src=PlanView.capture(job.features);
+              pic.alt='等轴测、正视、俯视和侧视';detail.append(pic);compare.textContent='收起四视图';
+            }catch{events.toast('无法绘制四视图');}
+          },'text-action');
+          detail.append(compare);
+        }
+        const method={image:'多视图复核',text:'结构与参数复核',local:'本机几何检查'}[audit.mode];
+        fold(method+' · 第 '+audit.round+' 轮 · '+(audit.blocked?'待修订':'未发现异常'),detail,audit.blocked);
+      }
       const note=node('div','plan-note');
       note.append(node('p','',d.summary),node('p','','假设与简化 · '+(d.assumptions||'无额外说明')));
       if(job.repaired)note.append(node('p','','修订自 '+job.parent));
@@ -120,22 +141,25 @@ window.CadUI = (() => {
     const pre=node('pre','',job.code);
     pre.tabIndex=0;
     code.append(button('复制脚本',()=>copy(job.code),'','copy'),pre);
-    fold('查看脚本 · SWBasic',code);
+    if(!job.review?.blocked)fold('查看脚本 · SWBasic',code);
     const actions=node('div','actions');
     const add=(name,fn,primary=false)=>actions.append(button(name,fn,'action job-action'+(primary?' primary':'')));
     const resume=op=>events.action(turn,op);
-    if(job.design && job.state==='ready' && job.preview)add('准备运行',()=>{
+    if(job.design && job.review && job.state==='ready' && job.preview)add('准备运行',()=>{
       if([...card.querySelectorAll('.param-list input')].some((el,i)=>el.valueAsNumber!==job.design.parameters[i].value))
         return events.toast('有未应用的修改，请先按修改值重新规划');
       events.edit(turn,true);
     },true);
-    if(job.design && job.state==='ready' && !job.preview)add('继续运行',()=>resume('run'),true);
+    if(job.design && job.review && job.state==='ready' && !job.preview)add('继续运行',()=>resume('run'),true);
     if(unknown(job)){
       add('只读核对',()=>resume('verify'),true);
       add('人工结束',()=>resume('resolve'));
     }
+    if(job.design && ['ready','draft'].includes(job.state))
+      add('复核此方案',()=>events.recheck(job),!job.review);
+    if(job.review?.blocked)add('带入问题重新规划',()=>events.edit(turn,false,'上次方案未通过复核，请按下列问题调整结构并重新检查。'+job.review.issues.join(' ')),true);
     if(!unknown(job))add('修改要求',()=>events.edit(turn));
-    add('导出 .swb',async()=>{
+    if(!job.review?.blocked)add('导出 .swb',async()=>{
       try {if(await SettingsUI.request('cad.export',{ticket:job.id}))events.toast('脚本已导出');}
       catch(e){events.toast(e.message);}
     });
@@ -149,15 +173,34 @@ window.CadUI = (() => {
       p.prepend(node('span','spinner'));reply.append(p);
     }
     if(turn.error) {
-      reply.append(node('div','chat-error',turn.error));
-      if(!turn.job)reply.append(button('补充或修改要求',()=>events.edit(turn),'action job-action'));
+      const error=node('div','chat-error');
+      error.append(node('strong','',turn.job?'操作未完成':'方案生成未完成'),node('div','',turn.error));
+      if(turn.trace?.length){
+        const details=node('details');
+        details.append(node('summary','','查看最近步骤'));
+        for(const line of turn.trace)details.append(node('p','',line));
+        error.append(details);
+      }
+      error.append(button('复制诊断信息',()=>events.copy(['AI 建模助手 0.8.0',turn.error,...(turn.trace||[])].join('\n')),'text-action'));
+      reply.append(error);
+      if(!turn.job && /HTTP|超时|服务|API|配置|Token/.test(turn.error))
+        reply.append(button('检查模型配置',events.configure,'action job-action'));
+      if(!turn.job && turn.reviewOf){
+        reply.append(button('重新复核',()=>events.recheck({id:turn.reviewOf,name:turn.sourceName}),'action job-action'));
+      }else if(!turn.job){
+        reply.append(button('补充或修改要求',()=>events.edit(turn),'action job-action'));
+        reply.append(button('重新预览',()=>events.retry(turn),'action job-action'));
+      }
     }
     if(!turn.job && !turn.progress && !turn.error)reply.append(node('small','','任务已中断，请查看任务记录。'));
   }
   async function work(turn,op,p,signal,paint) {
     running=true;
     let index;
-    const progress=line=>{turn.progress=line;paint();};
+    turn.trace=[];
+    const safe=s=>String(s||'未知错误').replace(/(?:sk-|Bearer\s+)[A-Za-z0-9_\-.]{6,}|https?:\/\/[^\s]*|data:image\/\S+/gi,'[已隐藏]').slice(0,640);
+    const progress=line=>{turn.progress=safe(line);turn.trace.push(turn.progress);
+      if(turn.trace.length>12)turn.trace.shift();paint();};
     const onProgress=({data})=>{
       if(data.type==='cadProgress' && data.value.id===index)progress(data.value.line);
     };
@@ -172,6 +215,11 @@ window.CadUI = (() => {
     const request=(name,args)=>SettingsUI.request('cad.'+name,args,id=>{index=id;});
     try {
       turn.error='';
+      if(op==='recheck'){
+        progress('正在加载原方案，准备复核…');
+        turn.job=await request('recheck',{mode:'preview',ticket:turn.reviewOf,model:p.id,contextId:p.contextId});
+        return;
+      }
       if(op==='plan') {
         progress('正在分解需求和估算尺寸…');
         turn.job=await request(turn.prepare?'prepare':'plan',{text:turn.text,mode:turn.cad,model:p.id,contextId:p.contextId,ticket:turn.prepare});
@@ -200,7 +248,8 @@ window.CadUI = (() => {
         const retry=await request('run',{ticket:revision.id});
         if(!retry.connect)turn.job=retry;
       }
-    } catch(e) {turn.error=e.message;}
+    } catch(e) {turn.error=safe(e.message);}
+
     finally {
       running=false;turn.progress='';
       bridge?.removeEventListener?.('message',onProgress);
@@ -235,7 +284,7 @@ window.CadUI = (() => {
     for(const el of document.querySelectorAll('[data-mode]'))el.onclick=()=>select(el.dataset.mode);
     $('task-history').onclick=recent;
     $('cad-example').onclick=()=>{
-      select('preview');events.prompt('生成一把带扶手和五爪底座的办公椅。');
+      select('preview');events.prompt('生成一把带扶手和五爪滚轮底座的办公椅。');
     };
   }
   return {start,select,sync,render,work,mode:()=>mode};

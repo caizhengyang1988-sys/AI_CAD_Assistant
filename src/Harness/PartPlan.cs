@@ -8,12 +8,33 @@ namespace CadAssistant
     // part-v1 is retained exclusively to read, export and reconcile old jobs.
     internal sealed class PartPlan
     {
+        public ReviewRecord review { get; set; }
         public Design design { get; set; }
         public SolidStep[] steps { get; set; }
         public string shape { get; set; }
         public decimal[] mm { get; set; }
         public string[] operations { get; set; }
         public bool preview { get; set; }
+        // Restore only the allowlisted geometry fields from a local, hash-checked
+        // job. This also upgrades v0.7 designs without rerunning their macros.
+        internal string[] ReviewInputs()
+        {
+            var json = new System.Web.Script.Serialization.JavaScriptSerializer();
+            if (string.IsNullOrEmpty(design.layout)) design.layout = "connected";
+            foreach (var part in design.parts) if (part.minBodies < 1) part.minBodies = 1;
+            var rows = steps.Select(s =>
+            {
+                var row = new System.Collections.Generic.Dictionary<string, object>{
+                    {"part",s.part},{"op",s.op},{"at",s.at},{"axis",s.axis},{"color",s.color}};
+                if (s.size.Length > 0) row["size"] = s.size;
+                if (s.points.Length > 0) row["points"] = s.points;
+                if (s.holes.Length > 0) row["holes"] = s.holes;
+                if (s.sections.Length > 0) row["sections"] = s.sections;
+                if (s.radius != 0) row["radius"] = s.radius;
+                return row;
+            }).ToArray();
+            return new[] { json.Serialize(design), json.Serialize(new { steps = rows }) };
+        }
         internal bool Round => shape == "cylinder";
         internal decimal X => mm[0];
         internal decimal Y => Round || shape == "cube" ? X : mm[1];
@@ -38,6 +59,7 @@ namespace CadAssistant
 
     internal sealed class Design
     {
+        public string layout { get; set; }
         public string title { get; set; }
         public string summary { get; set; }
         public string assumptions { get; set; }
@@ -58,6 +80,7 @@ namespace CadAssistant
     {
         public string id { get; set; }
         public string name { get; set; }
+        public int minBodies { get; set; }
         public string[] after { get; set; }
         public string[] joins { get; set; }
     }

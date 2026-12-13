@@ -134,6 +134,10 @@ namespace CadAssistant
                 dynamic draft=await make("chair","preview");
                 Require(draft.engine=="DSH "+DshSession.Version,"missing engine");
                 await Reject(()=>call("run",draft.id),"preview");
+                dynamic retest=await worker.Pump(tasks.Handle(3,"cad.recheck",(string)draft.id,"ds-flash",context,null,"preview"),tasks.ReceiveDsh);
+                Require(retest.preview && !retest.review.blocked && retest.parent==draft.id && sw.Calls==0 &&
+                    Json.Serialize(retest.features)==Json.Serialize(draft.features),"recheck exact prior, preview only");
+                await Reject(()=>tasks.Handle(3,"cad.recheck",(string)draft.id,"ds-flash",context,null,"build"),"recheck cannot run");
                 dynamic prepared=await tasks.Handle(3,"cad.prepare",(string)draft.id,"ds-flash",context,null,"build");
                 Require(!prepared.preview && prepared.id!=draft.id && prepared.parent==draft.id &&
                     Json.Serialize(prepared.features)==Json.Serialize(draft.features) && sw.Calls==0,"reuse geometry without dispatch");
@@ -197,10 +201,10 @@ namespace CadAssistant
             Directory.CreateDirectory(root);
             try
             {
-                Basics(root);MultiBody();await Planner(root);await Flow(root);
+                Basics(root);MultiBody();await Planner(root);await ReviewTests.RunAll(root);await Flow(root);
                 if(args.Length==2 && args[0]=="--fixtures") {
                     Directory.CreateDirectory(args[1]);
-                    foreach(string f in Directory.GetFiles(root).Select(Path.GetFileName).Where(f=>f.EndsWith(".swb")||f=="ui.json"))
+                    foreach(string f in Directory.GetFiles(root).Select(Path.GetFileName).Where(f=>f.EndsWith(".swb")||f.EndsWith("-check.json")||f=="ui.json"))
                         File.Copy(Path.Combine(root,f),Path.Combine(args[1],f),true);
                 }
             }
@@ -219,7 +223,8 @@ namespace CadAssistant
             var msgs=ChatProtocol.Items(ChatProtocol.Get(payload,"messages"));
             var name=ChatProtocol.Text(msgs.Last(),"content").Split('\n')[0];
             var stage=ChatProtocol.Text(msgs.First(),"content").Contains("第二阶段")?"geometry":"design";
-            var content=Tests.Sample(name,stage);
+            var content=ChatProtocol.Text(msgs.First(),"content").Contains("独立的 SOLIDWORKS")?
+                Tests.Json.Serialize(new{status="pass",summary="示例结构完整",issues=new string[0]}):Tests.Sample(name,stage);
             if(stage=="geometry" && ChatProtocol.Text(msgs.Last(),"content").Contains("上次已明确核验失败"))
                 content=content.Replace("\"axis\":\"Z\"","\"axis\":\"Y\"");
             var line=Tests.Json.Serialize(new {choices=new[]{new{delta=new{content}}}});

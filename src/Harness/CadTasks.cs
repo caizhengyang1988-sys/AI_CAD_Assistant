@@ -27,6 +27,7 @@ namespace CadAssistant
         private DshSession session;
         internal Task ReceiveDsh(string payload) => session?.Receive(payload) ?? Task.CompletedTask;
         private int request;
+        private bool cancelledByUser;
         private bool disposed;
 
         internal CadTasks(string directory, SettingsStore store, SolidWorksBridge bridge, ICadDialogs parent,
@@ -54,18 +55,18 @@ namespace CadAssistant
         private TaskLedger Ledger() => new TaskLedger(root, (bytes, context, write) => write ?
             ProtectedData.Protect(bytes, context, DataProtectionScope.CurrentUser) :
             ProtectedData.Unprotect(bytes, context, DataProtectionScope.CurrentUser));
-        internal void Cancel(int number) { if (number == request) current?.Cancel(); }
+        internal void Cancel(int number) { if (number == request) { cancelledByUser = true; current?.Cancel(); } }
         private void Progress(string line)
         {
             if (!disposed) reply("cadProgress", new { id = request, line });
         }
         internal async Task<object> Handle(int id, string op, string ticket, string model, string contextId, string text, string mode)
         {
-            request = id;
+            request = id; cancelledByUser = false;
             using (var cancel = new CancellationTokenSource())
             using (var ledger = Ledger())
             {
-                current = cancel;
+                current = cancel; string phase = "任务初始化";
                 try
                 {
                     if (op == "cad.recent") return ledger.Recent().Select(j => new
@@ -77,7 +78,7 @@ namespace CadAssistant
                         name = j.plan.Name,
                         size = j.plan.Size
                     }).ToArray();
-                    if (op == "cad.plan" || op == "cad.repair" || op == "cad.prepare")
+                    if (op == "cad.plan" || op == "cad.repair" || op == "cad.prepare" || op == "cad.recheck")
                     {
                         if (mode != "preview" && mode != "build") throw new InvalidOperationException("请先选择建模模式。");
                         var profile = settings.Model(model);
@@ -92,11 +93,24 @@ namespace CadAssistant
                             prompt = text,
                             parent = ticket
                         };
+                        PartPlan priorPreview = null;
+                        if (op == "cad.recheck")
+                        {
+                            var prior = ledger.Get(ticket);
+                            prior.Code();
+                            if (mode != "preview" || prior.plan.design == null || (prior.state != "ready" && prior.state != "draft"))
+                                throw new InvalidOperationException("请从未执行的概念方案发起复核。");
+                            if (prior.context != contextId)
+                                throw new InvalidOperationException("请选回原任务所用的模型和服务地址。为避免向其他服务发送原方案，已停止复核。");
+                            job.prompt = text = prior.prompt;
+                            priorPreview = prior.plan;
+                            job.steps.Add("仅复核原任务 " + prior.id + "，不会派发");
+                        }
                         if (op == "cad.prepare")
                         {
                             var prior = ledger.Get(ticket);
                             prior.Code();
-                            if (mode != "build" || prior.state != "ready" || !prior.plan.preview || prior.plan.design == null)
+                            if (mode != "build" || prior.state != "ready" || prior.plan.review?.blocked != false || !prior.plan.preview || prior.plan.design == null)
                                 throw new InvalidOperationException("请先选择有效的预览任务。");
                             job.prompt = prior.prompt;
                             job.plan = prior.plan;
@@ -131,29 +145,41 @@ namespace CadAssistant
                                 job.steps.Add("修订上一项未通过的任务 " + prior.id + "，不覆盖原件");
                             }
                         cancel.CancelAfter(TimeSpan.FromSeconds(Math.Min(profile.options.timeout * 6, 900)));
-                        session = new DshSession(reply, line => { job.steps.Add(line); Progress(line); }, async (rules, prompt, ct) =>
+                        Func<string, string, string, CancellationToken, Task<string>> invoke = async (rules, prompt, image, ct) =>
                         {
                             using (var call = CancellationTokenSource.CreateLinkedTokenSource(ct))
                             {
                                 call.CancelAfter(TimeSpan.FromSeconds(profile.options.timeout));
-                                try { return await chat.AskPlan(profile, rules, prompt, call.Token); }
-                                catch (Exception) when (call.IsCancellationRequested) { throw new InvalidOperationException("模型调用超时或已停止，请检查超时设置。"); }
+                                try { return await chat.AskPlan(profile, rules, prompt, call.Token, image); }
+                                catch (Exception) when (call.IsCancellationRequested) { throw new ChatError("单次模型请求超时，请在高级选项中延长超时或减少细节。"); }
                             }
-                        }, cancel.Token);
-                        try { job.plan = await session.Plan(text, mode == "preview", profile.options.modelId, revisionNote); }
-                        finally { session = null; }
+                        };
+                        session = new DshSession(reply, line => { job.steps.Add(line); Progress(line); },
+                            (rules, prompt, ct) => invoke(rules, prompt, null, ct), cancel.Token, new PreviewReview(PreviewReview.Mode(profile), invoke));
+                        try { job.plan = await session.Plan(text, mode == "preview", profile.options.modelId, revisionNote, priorPreview); }
+                        catch (Exception ex) when (!cancel.IsCancellationRequested)
+                        {
+                            string detail = ex is InvalidOperationException || ex is ChatError ? ex.Message :
+                                ex is System.Net.Http.HttpRequestException ? "连接失败，请检查模型地址、代理或网络。" :
+                                ex is IOException ? "数据流中断，请检查网络或本机 MCP 程序。" : "组件返回异常，请检查 WebView2 和安装完整性。";
+                            throw new InvalidOperationException("【" + session.Phase + "】" + detail);
+                        }
+                        finally { phase = session.Phase; session = null; }
                         cancel.Token.ThrowIfCancellationRequested();
                         if (failedGeometry != null && failedGeometry == GeometryKey(job.plan))
                             throw new InvalidOperationException("模型未改变失败的几何方案，已停止。请修改要求后重新生成。");
                         job.hash = PartScript.Hash(PartScript.Emit(job.plan, job.id));
                         job.steps.Add("已检查几何参数、部件依赖和脚本摘要");
-                        ledger.Save(job, "ready", job.plan.preview ? "仅生成 · 未执行" : "已生成 · 等待执行");
+                        if (job.plan.review?.blocked == true)
+                            ledger.Save(job, "draft", "仅供检查 · 几何复核未通过，未执行");
+                        else ledger.Save(job, "ready", job.plan.preview ? "仅生成 · 未执行" : "已生成 · 等待执行");
                         return job.View();
                     }
                     if (op == "cad.read") return ledger.Get(ticket).View();
                     if (op == "cad.export")
                     {
                         var job = ledger.Get(ticket);
+                        if (job.plan.review?.blocked == true) throw new InvalidOperationException("草案未通过几何复核，不能导出脚本。");
                         return dialogs.Export(job);
                     }
                     using (var lease = Acquire())
@@ -178,7 +204,7 @@ namespace CadAssistant
                         return await Run(ledger, job, cancel.Token);
                     }
                 }
-                catch (Exception) when (cancel.IsCancellationRequested) { throw new InvalidOperationException("任务已停止或规划超时。已派发的脚本请查看任务记录。"); }
+                catch (Exception) when (cancel.IsCancellationRequested) { throw new InvalidOperationException(cancelledByUser ? "任务已停止。已派发的脚本请查看任务记录。" : "【" + phase + "】规划总时间已达上限。请减少特征数量或提高模型的超时设置。"); }
                 catch (ChatError e) { throw new InvalidOperationException(e.Message); }
                 catch (System.Net.Http.HttpRequestException) { throw new InvalidOperationException("无法连接模型服务，请检查网络和模型配置。"); }
                 finally { current = null; }
@@ -205,7 +231,7 @@ namespace CadAssistant
 
         private async Task<object> Run(TaskLedger ledger, CadJob job, CancellationToken token)
         {
-            if (job.state != "ready" || job.plan.preview) throw new InvalidOperationException("此任务仅供预览或已处理，不会再次运行。");
+            if (job.state != "ready" || job.plan.preview || job.plan.review?.blocked != false) throw new InvalidOperationException("此任务仅供预览或已处理，不会再次运行。");
             if (ledger.Pending() != null) throw Review();
             if (job.plan.design == null) throw new InvalidOperationException("旧版脚本请先用已配置的模型重新生成。");
             await sw.Refresh();

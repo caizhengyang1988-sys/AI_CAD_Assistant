@@ -189,6 +189,14 @@
         <span>允许联网搜索<small id="search-hint"></small></span>
         <input type="checkbox" role="switch" id="api-web-search" aria-label="允许联网搜索" aria-describedby="search-hint" checked>
       </label>
+      <label class="field" for="api-review">建模前几何复核</label>
+      <select class="control" id="api-review">
+        <option value="auto">自动选择 · 推荐</option>
+        <option value="image">多视图与参数 · 需要视觉模型</option>
+        <option value="text">仅参数与结构 · 不发送图像</option>
+        <option value="local">仅本机几何检查 · 不额外调用模型复核</option>
+      </select>
+      <small id="review-hint"></small>
       <details id="advanced">
         <summary><svg><use href="#i-next"/></svg>高级选项<small>鉴权、参数与系统提示词</small></summary>
         <label class="field" for="api-auth">鉴权方式</label>
@@ -281,7 +289,7 @@
 <dialog id="about" aria-labelledby="about-heading">
   <div class="dialog-title"><h3 id="about-heading">使用说明</h3><button class="icon-btn dismiss" aria-label="关闭说明"><svg><use href="#i-x"/></svg></button></div>
   <p>发送时，当前文字及此对话中同一模型配置下最近的完整问答会发往已选服务。模型之间不共享上下文。普通对话不会执行宏。</p>
-  <p>“仅生成”提供概念预览和脚本。“建模运行”按右下角权限新建未保存零件，可包含多个实体。先配置模型 API 地址和密钥。DSH 将本次需求、设计参数和必要的反馈发给所选模型，不上传 CAD 文件。未指定尺寸时，模型会注明估算值。</p>
+  <p>“仅生成”提供概念预览和脚本。“建模运行”按右下角权限新建未保存零件，可包含多个实体。先配置模型 API 地址和密钥。DSH 将本次需求、设计参数和必要的反馈发给所选模型，不上传 CAD 文件。视觉复核仅发送程序绘制的四视图及必要的参数，不读取桌面。可在模型配置中更改复核方式。未指定尺寸时，模型会注明估算值。</p>
   <p>任务记录单独加密保存。核验明确失败时最多自动修订一次，修订件按当前权限重新授权。若结果不明，请先在任务记录中核对，避免重复创建。</p>
   <p>联网开关按模型保存。开启时，服务可根据问题搜索公开网页，可能产生额外费用。点击回复下的来源可复制网址。</p>
   <p>左下角配置 SOLIDWORKS 连接与 VBA，右下角管理执行权限。完全访问会跳过执行确认，请仅运行可信脚本。</p>

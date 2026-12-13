@@ -110,7 +110,7 @@ window.PlanView = (() => {
     }
     g.putImageData(image,0,0);
   }
-  return (holder,steps)=>{
+  const view=(holder,steps)=>{
     const {node,button}=Views;
     const canvas=node('canvas'),strip=node('div','preview-strip');
     let angle=.65,tilt=.34,focus=null,start,frame=0,mesh;
@@ -138,4 +138,23 @@ window.PlanView = (() => {
     observer.observe(canvas);
     return i=>{focus=focus===i?null:i;paint();};
   };
+  // Render only plan triangles onto a fresh canvas. Never capture the page, a
+  // display, user files, a previous conversation or loaded network imagery.
+  view.capture=steps=>{
+    const mesh=triangles(steps);
+    if(!mesh.length)throw Error('No solids');
+    const sheet=document.createElement('canvas'),tile=document.createElement('canvas');
+    const g=sheet.getContext('2d');
+    sheet.width=1200;sheet.height=960;tile.width=596;tile.height=476;
+    g.fillStyle='#d3dce7';g.fillRect(0,0,1200,960);
+    const views=[[.65,.34,'ISO'],[0,0,'XY'],[0,Math.PI/2,'XZ'],[Math.PI/2,0,'ZY']];
+    views.forEach(([a,t,label],i)=>{
+      const x=600*(i%2),y=480*Math.floor(i/2);
+      draw(tile,mesh,a,t,null);
+      g.fillStyle='#fcfdff';g.fillRect(x+2,y+2,596,476);g.drawImage(tile,x+2,y+2);
+      g.font='bold 18px sans-serif';g.fillStyle='#405270';g.fillText(label,x+14,y+27);
+    });
+    return sheet.toDataURL('image/png');
+  };
+  return view;
 })();

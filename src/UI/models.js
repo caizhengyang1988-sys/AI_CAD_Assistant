@@ -4,7 +4,7 @@ window.Models = (() => {
   const brands = {deepseek:'DeepSeek',glm:'GLM',minimax:'MiniMax',kimi:'Kimi',gpt:'GPT',claude:'Claude'};
   const builtin = {bot:'助手',spark:'星芒',chip:'芯片',cube:'立方体',leaf:'叶片',sun:'太阳',star:'星星'};
   const defaults = {name:'', modelId:'', icon:'bot', protocol:'chat', auth:'auto', exact:false,
-    webSearch:true, stream:true, timeout:120, temperature:null, topP:null, maxTokens:null, system:'', thinking:'default'};
+    reviewMode:"auto", webSearch:true, stream:true, timeout:120, temperature:null, topP:null, maxTokens:null, system:'', thinking:'default'};
   const preview = () => ['ds-flash','ds-pro'].map((id,i) => ({
     id, endpoint:'https://api.deepseek.com', hasKey:false, contextId:id,
     options:{...defaults,name:i?'DeepSeek V4 Pro':'DeepSeek V4.1 Flash', icon:'deepseek',
@@ -12,7 +12,7 @@ window.Models = (() => {
   }));
   const fields = {name:'api-name',modelId:'api-model',protocol:'api-protocol',auth:'api-auth',
     timeout:'api-timeout',temperature:'api-temperature',topP:'api-top-p',maxTokens:'api-limit',
-    webSearch:'api-web-search',system:'api-system',thinking:'api-thinking',exact:'api-exact',stream:'api-stream'};
+    reviewMode:'api-review',webSearch:'api-web-search',system:'api-system',thinking:'api-thinking',exact:'api-exact',stream:'api-stream'};
   let items = preview(), profile, icon, clearPending, probe, notify, request, changed, saving = false;
   const desktop = !!window.chrome?.webview;
   const get = id => items.find(x => x.id === id) || items[0];
@@ -108,6 +108,11 @@ window.Models = (() => {
     const flash = (official || chat) && ['deepseek-flash','deepseek-v4-flash'].includes(id);
     const pro = official && id === 'deepseek-v4-pro' && chat && new URL(url).origin === 'https://api.deepseek.com' &&
       ['auto','bearer'].includes($('api-auth').value);
+    const review=$('api-review').value;
+    const image=review==='image'||(review==='auto'&&official&&url.startsWith('https://')&&
+      ['chat','responses'].includes($('api-protocol').value)&&['deepseek-flash','deepseek-v4-flash','deepseek-v4-flash-vision-exp'].includes(id));
+    $('review-hint').textContent=review==='local'?'只检查数量和空间连通性，不判断外观和缺失部件。':
+      (image?'向当前模型发送几何四视图和尺寸，不截取桌面。':'向当前模型发送结构、尺寸及空间检查结果，不发送图片。')+'最多两次自动修订，可能额外计费。';
     const enabled = $('api-web-search').checked;
     $('search-hint').textContent = !enabled ? '不请求联网工具，仅使用对话内容。' :
       pro ? '按需调用 DeepSeek 搜索接口，可能额外计费。' :

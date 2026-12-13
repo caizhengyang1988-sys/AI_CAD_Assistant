@@ -462,3 +462,13 @@ dialog.config[open] { display:flex; flex-direction:column }
 .plan-list small,.param-list small { display:block; font-size:12px; font-weight:400 }
 .plan-list button:hover { background:#e7effc }
 .plan-list,.job-steps,.job-checks { overflow:auto; max-height:36vh }
+#review-hint {display:block;color:#687a96;font-size:12px;line-height:1.55;margin:6px 0 12px}
+.review-detail,.chat-error details {font-size:13px;line-height:1.65;overflow-wrap:anywhere}
+.review-detail p,.chat-error details p {margin:6px 0}
+.review-detail img {display:block;width:100%;height:auto;margin:8px 0;border-radius:6px}
+.review-history {color:#526786;border-left:2px solid #a1bcea;padding-left:9px}
+.review-issue {color:#97400a}
+.cad-card.draft {border-color:#e7c992;background:#fffdf8}
+.draft .cad-badge {color:#854314;background:#fff1d6}
+.chat-error .text-action {margin:6px 0;padding-left:0}
+.chat-error summary {cursor:pointer;margin-top:4px}

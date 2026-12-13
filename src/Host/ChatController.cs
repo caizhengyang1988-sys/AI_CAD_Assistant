@@ -141,7 +141,7 @@ namespace CadAssistant
             }
         }
 
-        internal async Task<string> AskPlan(Profile profile,string rules,string text,CancellationToken token)
+        internal async Task<string> AskPlan(Profile profile,string rules,string text,CancellationToken token,string previewPng=null)
         {
             // This profile was freshly decrypted for one planner call. Never save
             // these overrides or mix general chat history into a CAD request.
@@ -150,16 +150,19 @@ namespace CadAssistant
             options.maxTokens = Math.Min(options.maxTokens ?? 8192,16384);
             var search = new WebSearch(profile,true,_=>{});
             var result = new StringBuilder();
-            using (var request = ChatProtocol.Request(profile,new[]{new ChatLine {role="user",content=text}},false,search,instructions:rules))
+            using (var request = ChatProtocol.Request(profile,new[]{new ChatLine {role="user",content=text}},false,search,instructions:rules,previewPng:previewPng))
             {
                 request.Headers.UserAgent.ParseAdd("deepseek-harness/" + DshSession.Version +
-                    " (+https://github.com/deepseek-ai/deepseek-harness) AI-CAD-Assistant/0.7.0");
+                    " (+https://github.com/deepseek-ai/deepseek-harness) AI-CAD-Assistant/0.8.0");
                 await ReadReply(request,options.protocol,token,piece=>{
                     if(result.Length+piece.Length>64000)throw new ChatError("建模计划过长，已停止接收。");
                     result.Append(piece);
                 },search);
             }
-            return result.ToString();
+            string answer=result.ToString();
+            if(profile.key.Length>=8 && answer.Contains(profile.key))
+                throw new ChatError("服务返回了敏感信息，已丢弃回复。请检查模型服务和密钥。");
+            return answer;
         }
 
         private async Task ReadReply(HttpRequestMessage request, string protocol,

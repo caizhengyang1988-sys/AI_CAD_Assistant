@@ -1,6 +1,6 @@
 # AI 建模助手 · AI_CAD_Assistant
 
-**Windows x64 · v0.7.0 · 通用概念建模测试版**
+**Windows x64 · v0.8.0 · 多视图复核与建模修订**
 
 [下载 Windows 运行包](https://github.com/caizhengyang1988-sys/AI_CAD_Assistant/raw/refs/heads/main/dist/AI_CAD_Assistant-win-x64.zip) · [使用与验收指南](docs/Harness-Guide.md) · [SOLIDWORKS 连接说明](docs/SOLIDWORKS-Guide.pdf) · [校验值](dist/SHA256SUMS) · [源码](src/) · [自动化测试](tests/)
 
@@ -12,6 +12,21 @@
 </p>
 
 上图由自动化测试数据生成。产品名称不决定脚本，示例只提供提示词。九份模拟模型响应放在 tests/Plans，仅用于开发测试，不随程序分发。实际造型和规划质量取决于大模型与几何操作的适用范围。
+
+## 0.8.0 如何发现缺件和错位
+
+升级后，在 **任务记录** 里打开 0.7 版未执行的方案，选择原模型，点 **复核此方案**。程序会读取原有几何和需求，创建一条新的预览记录，保留旧版结果。复核不会调用 SOLIDWORKS。
+
+每次生成方案后，助手先检查部件数量、空间连通性及可确定的分离间距。它使用与预览相同的几何单独绘制四个方向，按配置请模型核对关键部件是否齐全、位置是否合理。问题会反馈给规划器，最多自动修订两次，每次都重新检查。仍有问题或复核中断时以 **待修订** 草案显示，不提供可执行宏。点 **带入问题重新规划** 可将检查结果加入下一次需求。建模前复核独立于执行后的实机回读。
+
+模型扳手菜单中的 **建模前几何复核** 默认自动匹配。官方 DeepSeek Flash 的 Chat Completions 或 Responses 接口使用图片，其余配置自动使用文本。也可明确选用多视图、仅参数或本机检查。图像仅含程序重新绘制的几何和视角标签，不截屏桌面、其他应用、聊天记录或密钥。模型复核及返工可能增加费用。参见 [DeepSeek 图像理解](https://api-docs.deepseek.com/guides/vision/) 和 [模型能力表](https://api-docs.deepseek.com/zh-cn/quick_start/pricing/)。
+
+**以下是自动化回归测试中由实际预览渲染器生成的四视图。** 左图模拟问题，右图使用测试替身给出的修订方案。测试验证复核流程和画面变化，不衡量在线模型的生成成功率。
+
+| 刻意注入异常的方案 | 按模拟反馈修订后 |
+| --- | --- |
+| ![滚轮脱离，靠背偏移](docs/chair-before.png) | ![滚轮与底座连接，靠背归位](docs/chair-after.png) |
+| ![缺少主翼，发动机悬空](docs/plane-before.png) | ![恢复主翼，解决短舱悬空](docs/plane-after.png) |
 
 ## 两分钟试用
 
@@ -36,7 +51,7 @@
 
 ### 运行时与工具
 
-- 15 项内置技能由 DSH 注册和按阶段加载。两阶段通常各调用模型一次。校验不通过会给出具体原因，每阶段至多三次提交。模型可查询本地知识和计算表达式。密钥保留在桌面端，建模不拼接聊天历史或进行联网搜索。
+- 15 项内置技能由 DSH 注册和按阶段加载。两阶段通常各调用模型一次，开启模型复核后另有一次审查。格式校验和几何复核分别限制修订次数。模型可查询本地知识和计算表达式。密钥保留在桌面端，建模不拼接聊天历史或进行联网搜索。
 - 通过标准输入输出启动同一程序的 `--cad-mcp` 模式。提供 `kb.lookup`、`geometry.calculate`、`design.review`、`plan.validate`、`script.preview`。只返回数据或脚本文本，不提供任意代码执行、文件写入或 COM 写操作。已移植 [solidworks-mcp-server](https://github.com/AvishakeAdhikary/solidworks-mcp-server) 的部分特征调用方式，未启动第三方 Python 服务。
 - 仅桌面宿主可授权和派发。首次实测明确失败时，程序最多规划一次新修订，按当前权限重新授权并保留原文档。若执行状态不明，仅允许核对或人工结束，不重发。历史任务详情使用 Windows DPAPI 加密，WebView2 会话会缓存任务卡。删除对话不会清除独立的派发记录。
 - 核心模块、版本和许可见 [DSH-NOTICES.txt](src/DSH-NOTICES.txt) 和 [CAD-THIRD-PARTY.txt](src/CAD-THIRD-PARTY.txt)。程序未内置通用终端、文件系统工具或插件市场。运行时、摘要、阶段顺序或通信异常时，任务会停止。
@@ -214,6 +229,10 @@ End Sub
 | `src/UI/preview.js`、`earcut.min.js` | 近似几何网格、带孔轮廓三角化、深度缓冲与旋转交互 |
 | `runtime/skills.mjs` | 通用规划、参数、专业设计和核验方法 |
 | `src/Harness/CadMcp.cs` | 本机 MCP 客户端、工具清单和调用接口 |
+| `src/Harness/SpatialAudit.cs` | 预览阶段的实体范围、投影、连通分组、部件最少数量和间距检查 |
+| `src/Harness/PreviewReview.cs` | 多视图或文本审查、结论校验和各轮问题记录 |
+| `tests/Harness/ReviewTests.cs`、`tests/review_smoke.py` | 断开、错位、缺件、四视图、复核上限、草案隔离和再次复核的回归测试 |
+| `docs/chair-*.png`、`docs/plane-*.png` | 回归测试中按修订前后几何渲染的四视图 |
 | `src/Harness/Formula.cs` | 有限算术与参数表达式求值 |
 | `src/Harness/ConceptScript.cs` | 多实体计划编译、基准和坐标转换、特征标记 |
 | `src/Harness/ConceptInspection.cs` | 多实体尺寸、体积、重建与干涉核验 |
@@ -299,6 +318,7 @@ python tests/markdown_smoke.py
 python tests/settings_smoke.py
 dotnet run --project tests/Harness -- --fixtures artifacts/harness
 python tests/cad_smoke.py
+python tests/review_smoke.py
 python tests/dsh_smoke.py
 python tests/check_scripts.py
 ```

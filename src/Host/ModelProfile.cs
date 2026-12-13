@@ -13,6 +13,7 @@ namespace CadAssistant
         public string protocol { get; set; } = "chat";
         public string auth { get; set; } = "auto";
         public bool exact { get; set; }
+        public string reviewMode { get; set; } = "auto";
         public bool webSearch { get; set; } = true;
         public bool stream { get; set; } = true;
         public int timeout { get; set; } = 120;
@@ -41,6 +42,8 @@ namespace CadAssistant
                 throw new InvalidOperationException("请输入模型显示名称，最多 64 个字符。");
             if (modelId.Length == 0 || modelId.Length > 256 || modelId.Any(char.IsWhiteSpace) || modelId.Any(char.IsControl))
                 throw new InvalidOperationException("请填写服务商提供的模型 ID，例如 deepseek-flash。");
+            if(!new[]{"auto","image","text","local"}.Contains(reviewMode))
+                throw new InvalidOperationException("请选择有效的几何复核方式。");
             if (!new[] {"chat","responses","anthropic","gemini"}.Contains(protocol)
                 || !new[] {"auto","bearer","x-api-key","api-key","x-goog-api-key","none"}.Contains(auth)
                 || !new[] {"default","disabled","low","high","max"}.Contains(thinking))

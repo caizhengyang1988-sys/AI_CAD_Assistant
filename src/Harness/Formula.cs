@@ -37,14 +37,22 @@ namespace CadAssistant
             string id = text.Substring(start, pos - start);
             if (decimal.TryParse(id, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var x)) return x;
             if (values.TryGetValue(id, out x)) return x;
-            if ((id == "sin" || id == "cos" || id == "sqrt") && Eat('('))
+            if ((id == "sin" || id == "cos" || id == "sqrt" || id == "abs" || id == "min" || id == "max") && Eat('('))
             {
-                double a = (double)Sum(level + 1); if (!Eat(')')) throw Bad();
+                decimal arg = Sum(level + 1);
+                if (id == "min" || id == "max")
+                {
+                    if (!Eat(',')) throw Bad();
+                    decimal b = Sum(level + 1); if (!Eat(')')) throw Bad();
+                    return id == "min" ? Math.Min(arg, b) : Math.Max(arg, b);
+                }
+                double a = (double)arg; if (!Eat(')')) throw Bad();
+                if (id == "abs") return Math.Abs(arg);
                 return (decimal)(id == "sqrt" ? Math.Sqrt(a) : id == "sin" ? Math.Sin(a * Math.PI / 180) : Math.Cos(a * Math.PI / 180));
             }
             throw Bad();
         }
-        private InvalidOperationException Bad() => new InvalidOperationException("无效公式或未知参数 " + text);
+        private InvalidOperationException Bad() => new InvalidOperationException("无效公式或未知参数 " + text.Substring(0, Math.Min(120, text.Length)));
         internal static decimal Eval(object value, IDictionary<string, decimal> values)
         {
             try

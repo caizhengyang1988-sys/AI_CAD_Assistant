@@ -38,7 +38,7 @@ namespace CadAssistant
         private static string Id(Map m)
         {
             string id = Field(m, "id", 32);
-            Need(Regex.IsMatch(id, @"^[a-zA-Z][a-zA-Z0-9_]*$") && id != "i" && id != "sin" && id != "cos" && id != "sqrt", "id 须为英文字母开头的唯一标识，i 保留给阵列。");
+            Need(Regex.IsMatch(id, @"^[a-zA-Z][a-zA-Z0-9_]*$") && id != "i" && id != "sin" && id != "cos" && id != "sqrt" && id != "min" && id != "max" && id != "abs", "id 须为英文字母开头的唯一标识，i 保留给阵列。");
             return id;
         }
         private static void Fields(Map m, string names)
@@ -48,8 +48,11 @@ namespace CadAssistant
         }
         internal static Design ReadDesign(Map m)
         {
-            Fields(m, "title summary assumptions intent skills parameters parts");
+            Fields(m, "title summary assumptions intent skills parameters parts layout");
             var d = new Design { title = Field(m, "title"), summary = Field(m, "summary", 600), assumptions = Text(m, "assumptions"), intent = Field(m, "intent"), skills = Words(m, "skills") };
+            d.layout = Text(m, "layout");
+            if (d.layout == "") d.layout = "connected";
+            Need(d.layout == "connected" || d.layout == "separate", "layout 请选择 connected 或 separate。");
             Need(d.intent == "build" || d.intent == "preview", "intent 必须是 build 或 preview。");
             Need(d.skills.Length <= 6 && d.assumptions.Length <= 600, "技能或假设过多。");
             var vars = new Dictionary<string, decimal>();
@@ -66,8 +69,11 @@ namespace CadAssistant
             var done = new HashSet<string>();
             d.parts = List(m, "parts", 1, 48).Select(Object).Select(x =>
             {
-                Fields(x, "id name after joins");
+                Fields(x, "id name after joins minBodies");
                 var c = new Component { id = Id(x), name = Field(x, "name"), after = Words(x, "after"), joins = Words(x, "joins") };
+                decimal min = x.ContainsKey("minBodies") ? Formula.Eval(Get(x, "minBodies"), vars) : 1;
+                Need(min >= 1 && min <= 128 && (int)min == min, c.name + " 的 minBodies 必须是 1 至 128 的整数。");
+                c.minBodies = (int)min;
                 Need(c.after.All(done.Contains) && c.joins.All(t => t == c.id || done.Contains(t)), c.id + " 仅能依赖已列出的部件。");
                 Need(done.Add(c.id), "部件 id 重复 " + c.id);
                 return c;
@@ -77,12 +83,21 @@ namespace CadAssistant
 
         internal static PartPlan ReadPlan(Design d, Map m, bool preview)
         {
-            Fields(m, "steps");
+            Fields(m, "steps addParts");
+            // Allow an independent reviewer to recover even a part omitted in stage one.
+            var extra = List(m, "addParts", 0, 16);
+            if (extra.Length > 0)
+            {
+                var json = new JavaScriptSerializer();
+                var map = Parse(json.Serialize(d));
+                map["parts"] = List(map, "parts").Concat(extra).ToArray();
+                d = ReadDesign(map);
+            }
             var vars = d.parameters.ToDictionary(x => x.id, x => x.value);
             var expanded = new List<SolidStep>();
             var complete = new HashSet<string>();
             var solids = new HashSet<string>();
-            var steps = List(m, "steps", 1, 96);
+            var steps = List(m, "steps", 1, 128);
             int index = 0, complexity = 0;
             foreach (var raw in steps)
             {
@@ -91,7 +106,7 @@ namespace CadAssistant
                 {
                     var s = Object(raw);
                     var part = d.parts.FirstOrDefault(x => x.id == Text(s, "part"));
-                    Need(part != null, "未知部件 " + Text(s, "part"));
+                    Need(part != null, "未知部件 " + Text(s, "part") + "，请使用已定义的 id，缺少部件时用 addParts 补充。");
                     Need(part.after.All(complete.Contains), "请先构建 " + string.Join(",", part.after));
                     decimal copies = s.ContainsKey("count") ? Formula.Eval(Get(s, "count"), vars) : 1;
                     Need(copies >= 1 && copies <= 48 && (int)copies == copies && expanded.Count + copies <= 128, "单组阵列限 48，展开后最多 128 步。");

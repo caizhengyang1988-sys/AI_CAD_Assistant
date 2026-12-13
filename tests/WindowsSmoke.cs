@@ -138,7 +138,7 @@ internal sealed class ChatFixture : IDisposable
         using (var client = await incoming)
         using (var stream = client.GetStream())
         {
-            var bytes = new byte[65536];
+            var bytes = new byte[2500000];
             int n = 0, end = -1, count = -1;
             string headers = "";
             while (end < 0 || n < end + count)
@@ -196,7 +196,7 @@ internal sealed class ChatFixture : IDisposable
             "Default search switch or embedded icons missing.");
         await Until("document.querySelectorAll('.configure').length===2 && byId('api-dialog').open", "Wrench dialog missing.");
         await Round("byId('api-url').value='" + endpoint + "';byId('api-key').value='" + token +
-            "';byId('api-system').value='system-test';byId('api-test').click()",
+            "';byId('api-review').value='image';byId('api-system').value='system-test';byId('api-test').click()",
             "byId('api-feedback').classList.contains('success')",
             "{\"choices\":[{\"message\":{\"content\":\"OK\"}}]}", json, ok, chat, bearer, "Reply with OK only.", "deepseek-flash");
         string path = Path.Combine(root,"Settings","ds-flash.dat");
@@ -209,9 +209,19 @@ internal sealed class ChatFixture : IDisposable
             reply(new {title="Chair",summary="Seat",intent="build",skills=new[]{"furniture-design"},
                 parameters=new[]{new{id="W",label="width",value=440,source="estimate"}},parts=new[]{new{id="seat",name="Seat"}}}),
             json,ok,chat,bearer,"SOLIDWORKS");
-        await Round("void 0","document.querySelector('.job-code pre')?.textContent.includes('FeatureExtrusion3(') && !byId('new').disabled",
+        await Round("void 0","true",
             reply(new {steps=new[]{new {part="seat",op="box",at=new[]{0,440,0},size=new[]{440,40,440}}}}),
             json,ok,chat,bearer,"Chair","profile");
+        await Round("void 0","true", reply(new {status="revise",summary="Back missing",issues=new[]{"Add back panel"}}),
+            json,ok,chat,bearer,"image_url","data:image/png;base64,iVBOR","F1");
+        await Round("void 0","true",reply(new {steps=new[]{
+            new {part="seat",op="box",at=new[]{0,440,0},size=new[]{440,40,440}},
+            new {part="seat",op="box",at=new[]{0,650,-200},size=new[]{440,400,40}}}}),
+            json,ok,chat,bearer,"Add back panel","profile");
+        await Round("void 0","document.querySelector('.job-code pre')?.textContent.includes('Build2(') && !byId('new').disabled",
+            reply(new {status="pass",summary="Back added",issues=new string[0]}),json,ok,chat,bearer,"image_url","data:image/png;base64,iVBOR","F2");
+        await Until("document.querySelector('.review-detail')?.textContent.includes('Back added') && !JSON.stringify(localStorage).includes('data:image/png;base64,iVBOR')","Review or privacy check failed");
+        Console.WriteLine("PASS preview image, vision correction, second review, new script and image isolation");
         await web.ExecuteScriptAsync("byId('task-history').click()");
         await Until("byId('job-list').querySelectorAll('button').length===1","Encrypted CAD ledger did not reload.");
         await web.ExecuteScriptAsync("byId('jobs').close();byId('new').click()");

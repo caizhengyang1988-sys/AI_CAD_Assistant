@@ -12,6 +12,9 @@ namespace CadAssistant
         internal const string Version = "0.2.2-rc.5";
         private sealed class Request
         {
+            public string kind { get; set; }
+            public string png { get; set; }
+            public string nonce { get; set; }
             public string id { get; set; }
             public int seq { get; set; }
             public string action { get; set; }
@@ -27,18 +30,67 @@ namespace CadAssistant
         private readonly Func<string, string, CancellationToken, Task<string>> ask;
         private readonly CancellationToken cancel;
         private string original, candidate, receipt, designJson;
-        private PartPlan plan;
+        private PartPlan plan, best;
+        private readonly PreviewReview reviewer;
+        private TaskCompletionSource<string> image;
+        private string nonce;
+        private int inspections;
+        private string[] restore;
+        internal string Phase { get; private set; } = "启动与 MCP 握手";
+        private string Heading => designJson == null ? "需求分解" : "特征规划";
+        private async Task<string> Capture(PartPlan p)
+        {
+            nonce = Guid.NewGuid().ToString("N");
+            image = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+            try
+            {
+                send("cadPreview", new { id, nonce, features = p.steps });
+                if (await Task.WhenAny(image.Task, Task.Delay(15000, cancel)) != image.Task)
+                {
+                    cancel.ThrowIfCancellationRequested();
+                    throw new InvalidOperationException("几何四视图生成超时，请减少特征或检查 WebView2。");
+                }
+                var url = await image.Task;
+                const string prefix = "data:image/png;base64,";
+                if (url == null || url.Length < 100 || url.Length > 1450000 || !url.StartsWith(prefix, StringComparison.Ordinal))
+                    throw new InvalidOperationException("预览图无法读取或过大，请简化模型。");
+                byte[] data;
+                try { data = Convert.FromBase64String(url.Substring(prefix.Length)); }
+                catch (FormatException) { throw new InvalidOperationException("四视图编码无效。"); }
+                if (data.Length < 40 || !data.Take(8).SequenceEqual(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }) ||
+                   !data.Skip(16).Take(8).SequenceEqual(new byte[] { 0, 0, 4, 176, 0, 0, 3, 192 }))
+                    throw new InvalidOperationException("四视图尺寸或格式异常，已停止发送图像。");
+                return url;
+            }
+            finally { nonce = null; image = null; }
+        }
+        private object Accept(PartPlan selected)
+        {
+            plan = selected;
+            if (plan.review?.blocked == true) plan.preview = true;
+            receipt = Guid.NewGuid().ToString("N");
+            return new { stage = "valid", receipt };
+        }
+        private object Draft(string detail)
+        {
+            var a = best.review;
+            a.blocked = true;
+            a.issues = a.issues.Concat(new[] { detail }).ToArray();
+            progress("保留可预览草案 · " + detail);
+            return Accept(best);
+        }
         private McpClient mcp;
         private int sequence, rounds, queries, attempt;
         private bool handling, preview, submitted;
-        internal DshSession(Action<string, object> send, Action<string> progress, Func<string, string, CancellationToken, Task<string>> ask, CancellationToken cancel)
-        { this.send = send; this.progress = progress; this.ask = ask ?? throw Fault(); this.cancel = cancel; }
-        internal async Task<PartPlan> Plan(string text, bool onlyPreview, string model, string feedback = null)
+        internal DshSession(Action<string, object> send, Action<string> progress, Func<string, string, CancellationToken, Task<string>> ask, CancellationToken cancel, PreviewReview reviewer = null)
+        { this.reviewer = reviewer ?? new PreviewReview("local", null); this.send = send; this.progress = progress; this.ask = ask ?? throw Fault(); this.cancel = cancel; }
+        internal async Task<PartPlan> Plan(string text, bool onlyPreview, string model, string feedback = null, PartPlan prior = null)
         {
             cancel.ThrowIfCancellationRequested();
             PlanValidator.Need(!string.IsNullOrWhiteSpace(text) && text.Length <= 16000, "请将本次需求控制在 16000 字以内。");
             original = text + (feedback ?? "");
-            preview = onlyPreview || PartPlan.PreviewOnly(text);
+            restore = prior?.ReviewInputs();
+            preview = prior != null || onlyPreview || PartPlan.PreviewOnly(text);
             progress("正在启动 DeepSeek Harness " + Version + " 与 CAD MCP");
             using (mcp = new McpClient(cancel))
             {
@@ -47,7 +99,7 @@ namespace CadAssistant
                 using (var start = new CancellationTokenSource(TimeSpan.FromSeconds(15)))
                 using (start.Token.Register(() =>
                 {
-                    if (Volatile.Read(ref sequence) == 0) result.TrySetException(Fault());
+                    if (Volatile.Read(ref sequence) == 0) result.TrySetException(new InvalidOperationException("DSH 在 15 秒内没有启动。请更新 Edge WebView2 并重新打开助手。"));
                 }))
                 {
                     try
@@ -66,8 +118,24 @@ namespace CadAssistant
             bool owns = false;
             try
             {
-                var r = new JavaScriptSerializer { MaxJsonLength = 300000, RecursionLimit = 10 }.Deserialize<Request>(payload);
+                var r = new JavaScriptSerializer { MaxJsonLength = 1700000, RecursionLimit = 10 }.Deserialize<Request>(payload);
                 if (r == null || r.id != id) return;
+                if (r.action == "snapshot")
+                {
+                    if (image != null && r.nonce == nonce) image.TrySetResult(r.png);
+                    return;
+                }
+                if (r.action == "fault")
+                {
+                    switch (r.kind)
+                    {
+                        case "digest": throw new InvalidOperationException("内置 DSH 摘要校验失败。请从同一版本 ZIP 完整解压，勿混用版本。");
+                        case "version": throw new InvalidOperationException("内置 DSH 版本不匹配，请完整解压新版程序并重新启动。");
+                        case "startup": case "worker": throw new InvalidOperationException("WebView2 未能启动独立规划进程，请更新运行时并重新启动。");
+                        case "limit": throw new InvalidOperationException("规划回合已用尽。请减少细节或拆分任务后重试。");
+                        default: throw new InvalidOperationException("DSH 工具未能完成本轮规划。请查看最近步骤，减少重复构件后重试。");
+                    }
+                }
                 if (handling || r.seq != sequence + 1) throw Fault();
                 owns = handling = true;
                 Interlocked.Increment(ref sequence);
@@ -76,7 +144,13 @@ namespace CadAssistant
             }
             catch (Exception ex)
             {
-                result.TrySetException(ex is InvalidOperationException || ex is ChatError || ex is HttpRequestException ? ex : Fault());
+                if (!cancel.IsCancellationRequested && best != null && plan == null && owns &&
+                    (ex is ChatError || ex is HttpRequestException || ex is System.IO.IOException))
+                {
+                    string note = ex is ChatError ? ex.Message : "修订请求中断，请稍后重试。";
+                    send("dshResult", new { id, seq = sequence, result = Draft(note) });
+                }
+                else result.TrySetException(ex is InvalidOperationException || ex is ChatError || ex is HttpRequestException || ex is System.IO.IOException ? ex : Fault());
             }
             finally { if (owns) handling = false; }
         }
@@ -86,12 +160,24 @@ namespace CadAssistant
             switch (r.action)
             {
                 case "infer" when candidate == null && plan == null:
-                    if (++rounds > 10 || string.IsNullOrWhiteSpace(r.instruction) || r.instruction.Length > 150000) throw Fault();
+                    if (restore != null)
+                    {
+                        bool first = designJson == null;
+                        candidate = restore[first ? 0 : 1];
+                        if (!first) restore = null;
+                        progress(first ? "载入原任务设计与参数" : "核对原任务实际特征与位置");
+                        return new { candidate };
+                    }
+                    Phase = Heading + " · 请求 " + (rounds + 1);
+                    if (++rounds > 11) throw new InvalidOperationException("模型请求次数已达上限，请简化要求或将产品拆成几个模块。");
+                    if (string.IsNullOrWhiteSpace(r.instruction) || r.instruction.Length > 150000)
+                        throw new InvalidOperationException("本次规划数据过长或为空，请减少重复描述和阵列数量。");
                     progress("DSH · " + (designJson == null ? "分解需求与估算尺寸" : "规划实体和特征") + " · 模型调用 " + rounds);
                     candidate = await ask(r.instruction, original, cancel);
                     if (candidate == null) throw Fault();
                     return new { candidate };
                 case "review" when candidate != null && plan == null:
+                    Phase = Heading + " · 格式和参数校验";
                     var raw = candidate; candidate = null;
                     var json = new JavaScriptSerializer();
                     string reason;
@@ -130,21 +216,35 @@ namespace CadAssistant
                         var validated = PlanValidator.ReadPlan(d, m, preview);
                         var check = PartScript.Hash(PartScript.Emit(validated, Guid.Empty.ToString("N")));
                         if (PlanValidator.Text(PlanValidator.Parse(verdict), "hash") != check) throw Fault();
-                        plan = validated;
-                        receipt = Guid.NewGuid().ToString("N");
-                        progress("MCP · plan.validate · " + plan.steps.Length + " 步，预计 " + plan.BodyCount + " 个实体 · 编译摘要一致");
-                        return new { stage = "valid", receipt };
+
+                        progress("MCP · plan.validate · " + validated.steps.Length + " 步，预计 " + validated.BodyCount + " 个实体 · 编译摘要一致");
+                        Phase = "几何复核 · 第 " + (++inspections) + " 轮";
+                        validated.review = await reviewer.Check(original, validated, raw, inspections, () => Capture(validated), progress, cancel);
+                        var audit = validated.review;
+                        if (!audit.blocked) return Accept(validated);
+                        if (best == null || (!audit.Interrupted && (audit.LocalDefects < best.review.LocalDefects ||
+                           (audit.LocalDefects == best.review.LocalDefects && audit.issues.Length <= best.review.issues.Length)))) best = validated;
+                        best.review.history = audit.history;
+                        if (audit.Interrupted) return Draft("复核中断，未放行脚本。" + (best == validated ? "" : audit.issues.Last()));
+                        if (inspections >= 3 || rounds >= 11) return Draft("修订后仍有问题，仅保留草案。请按反馈调整需求。");
+                        var phaseFeedback = string.Join("\n", audit.issues);
+                        return new { stage = "revise", reason = "请修正所有下列问题，保留已正确的尺寸和构件。\n" + phaseFeedback };
                     }
                     catch (PlanIssue e) { reason = e.Message; }
+                    if (restore != null) throw new InvalidOperationException("历史方案不能直接载入，请重新生成。" + reason);
                     progress("MCP · 校验未通过 · " + reason);
-                    if (++attempt >= 3) throw new InvalidOperationException("三轮校验未通过 · " + reason);
+                    if (++attempt >= 3 || rounds >= 11)
+                    {
+                        if (best != null) return Draft("后续修订未通过参数校验 · " + reason);
+                        throw new InvalidOperationException("多次校验未通过 · " + reason + " 请核对尺寸和约束，或将需求拆分为主体和附属件。");
+                    }
                     return new { stage = "revise", reason };
                 case "skills" when designJson != null && plan == null && candidate == null:
                     if (r.skills == null || r.skills.Length > 20) throw Fault();
                     progress("DSH · 已加载 " + string.Join("、", r.skills));
                     return new { ok = true };
                 case "submit" when plan != null && !submitted && r.receipt == receipt:
-                    submitted = true; progress("DSH · 提交已核对的建模计划"); return new { accepted = true };
+                    submitted = true; progress(plan.review?.blocked == true ? "DSH · 仅保留待修订草案" : "DSH · 提交已核对的建模计划"); return new { accepted = true };
                 case "done" when submitted && r.version == Version:
                     result.TrySetResult(plan); return null;
                 default: throw Fault();

@@ -47,7 +47,8 @@ namespace CadAssistant
             var plan = PlanValidator.ReadPlan(d, PlanValidator.Parse(PlanValidator.Text(args, "geometry")), true);
             string code = PartScript.Emit(plan, Guid.Empty.ToString("N"));
             if (name == "script.preview") return code;
-            return json.Serialize(new { steps = plan.steps.Length, bodies = plan.BodyCount, hash = PartScript.Hash(code) });
+            var space = SpatialAudit.Check(plan);
+            return json.Serialize(new { steps = plan.steps.Length, bodies = plan.BodyCount, hash = PartScript.Hash(code), islands = space.Islands, issues = space.Issues });
         }
     }
 
@@ -76,7 +77,7 @@ namespace CadAssistant
                 StandardOutputEncoding = utf8
             });
             input = new StreamWriter(child.StandardInput.BaseStream, utf8) { AutoFlush = true };
-            await Request("initialize", new { protocolVersion = "2025-06-18", capabilities = new { }, clientInfo = new { name = "cad-desktop", version = "0.7.0" } });
+            await Request("initialize", new { protocolVersion = "2025-06-18", capabilities = new { }, clientInfo = new { name = "cad-desktop", version = "0.8.0" } });
             input.WriteLine(json.Serialize(new { jsonrpc = "2.0", method = "notifications/initialized" }));
             var list = await Request("tools/list", new { });
             var entries = ChatProtocol.Items(ChatProtocol.Get(list, "tools")).Select(x => ChatProtocol.Text(x, "name"));

@@ -101,7 +101,7 @@ namespace CadAssistant
             return data;
         }
 
-        internal static HttpRequestMessage Request(Profile p, ChatLine[] lines, bool probe, WebSearch search, object[] continuation = null, string instructions = null)
+        internal static HttpRequestMessage Request(Profile p, ChatLine[] lines, bool probe, WebSearch search, object[] continuation = null, string instructions = null, string previewPng = null)
         {
             p.RequireApi();
             var o = p.options;
@@ -119,6 +119,22 @@ namespace CadAssistant
             request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue(o.stream ? "text/event-stream" : "application/json"));
             request.Headers.ExpectContinue = false;
             var body = Body(o, lines, probe, instructions);
+            if(previewPng!=null){
+                if(lines.Length!=1||probe||continuation!=null||string.IsNullOrWhiteSpace(instructions)||!previewPng.StartsWith("data:image/png;base64,",StringComparison.Ordinal))
+                    throw new InvalidOperationException("几何图像请求格式无效。");
+                var b64=previewPng.Substring("data:image/png;base64,".Length);
+                var text=lines[0].content;
+                switch(o.protocol){
+                    case "responses":
+                        body["input"]=new[]{new{role="user",content=new object[]{new{type="input_text",text},new{type="input_image",image_url=previewPng}}}};break;
+                    case "gemini":
+                        body["contents"]=new[]{new{role="user",parts=new object[]{new{text},new{inlineData=new{mimeType="image/png",data=b64}}}}};break;
+                    case "anthropic":
+                        body["messages"]=new[]{new{role="user",content=new object[]{new{type="image",source=new{type="base64",media_type="image/png",data=b64}},new{type="text",text}}}};break;
+                    default:
+                        body["messages"]=new object[]{new{role="system",content=instructions},new{role="user",content=new object[]{new{type="text",text},new{type="image_url",image_url=new{url=previewPng}}}}};break;
+                }
+            }
             if (continuation == null) search.Configure(body);
             else
             {
@@ -127,7 +143,7 @@ namespace CadAssistant
                 var history = (IEnumerable<ChatLine>)body["messages"];
                 body["messages"] = history.Cast<object>().Concat(continuation).ToArray();
             }
-            request.Content = new StringContent(new JavaScriptSerializer().Serialize(body),
+            request.Content = new StringContent(new JavaScriptSerializer{MaxJsonLength=4200000}.Serialize(body),
                 Encoding.UTF8, "application/json");
             return request;
         }
