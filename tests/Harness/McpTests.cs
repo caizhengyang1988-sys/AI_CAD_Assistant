@@ -34,6 +34,9 @@ namespace CadAssistant
                 Get(Get(discover, "capabilities"), "tools") is Map &&
                 Text(Get(Get(discover, "_meta"), "io.modelcontextprotocol/serverInfo"), "name") == "cad-tools", "MCP discovery");
             var list = Get(Send("tools/list", new { _meta = meta }), "result");
+            foreach (var reply in new[] { discover, list })
+                Require(Text(reply, "cacheScope") == "private" && Get(reply, "ttlMs") != null &&
+                    Convert.ToInt32(Get(reply, "ttlMs")) == 0, "MCP discovery and list require cache metadata");
             var tools = Items(Get(list, "tools"));
             Require(tools.Length == 5 && tools.All(t => Equals(Get(Get(t, "annotations"), "readOnlyHint"), true)), "read-only tools");
             var call = Get(Send("tools/call", new { _meta = meta, name = "geometry.calculate", arguments = new { expression = "2*5" } }), "result");
@@ -50,7 +53,7 @@ namespace CadAssistant
                 Require(Text(init, "protocolVersion") == version, "legacy handshake " + version);
             }
             var oldList = Get(Send("tools/list", new { }, true), "result");
-            Require(Items(Get(oldList, "tools")).Length == 5 && Get(oldList, "resultType") == null, "legacy response");
+            Require(Items(Get(oldList, "tools")).Length == 5 && Get(oldList, "resultType") == null && Get(oldList, "ttlMs") == null, "legacy response");
             using (var client = new McpClient(CancellationToken.None))
             {
                 await client.Open();

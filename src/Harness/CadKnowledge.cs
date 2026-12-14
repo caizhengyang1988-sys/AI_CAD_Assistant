@@ -67,6 +67,12 @@ namespace CadAssistant
                         data = new { requested = version, supported = CadMcp.Supported } } };
                 result["resultType"] = "complete";
                 result["_meta"] = new Map { { "io.modelcontextprotocol/serverInfo", server } };
+                // The server lives for one task. Never reuse discovery data across tasks.
+                if (method == "server/discover" || method == "tools/list")
+                {
+                    result["ttlMs"] = 0;
+                    result["cacheScope"] = "private";
+                }
             }
             switch (method)
             {
