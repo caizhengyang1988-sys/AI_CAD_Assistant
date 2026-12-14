@@ -34,7 +34,7 @@ namespace CadAssistant
             {"plan.validate","解析建模计划，检查轮廓、阵列、几何及脚本可生成性"},
             {"script.preview","从已验证计划生成 SWBasic 文本（不会执行）"}
         };
-        private static string[] Fields(string tool) =>
+        internal static string[] Fields(string tool) =>
             tool == "kb.lookup" ? new[] { "key" } : tool == "geometry.calculate" ? new[] { "expression" } :
             tool == "design.review" ? new[] { "design" } : new[] { "design", "geometry" };
 
@@ -50,7 +50,7 @@ namespace CadAssistant
             var fields = new Map();
             string[] required = Fields(item.Key);
             foreach (var field in required)
-                fields[field] = field == "key" ? (object)new { type = "string", @enum = CadKnowledge.Keys } : new { type = "string", description = "JSON 文本或表达式" };
+                fields[field] = field == "key" ? (object)new { type = "string", @enum = CadKnowledge.Keys } : new { type = "string", description = PlanContract.Description(field) };
             return (object)new
             {
                 name = item.Key,
@@ -105,9 +105,47 @@ namespace CadAssistant
                 !(ChatProtocol.Get(ChatProtocol.Get(discovery, "capabilities"), "tools") is Map))
                 throw new InvalidOperationException("内置 MCP 协议或工具能力不匹配。请完整解压新版程序。");
             var list = await Request("tools/list", new Map());
-            var entries = ChatProtocol.Items(ChatProtocol.Get(list, "tools")).Select(x => ChatProtocol.Text(x, "name")).ToArray();
-            if (entries.Length != CadMcp.Names.Count || !CadMcp.Names.Keys.All(entries.Contains))
-                throw new InvalidOperationException("MCP 工具清单与预期不符。");
+            Bind(ChatProtocol.Items(ChatProtocol.Get(list,"tools")));
+        }
+
+        private readonly Dictionary<string,Map> properties = new Dictionary<string,Map>();
+        internal void Bind(object[] tools)
+        {
+            properties.Clear();
+            const string error = "内置 MCP 工具或输入字段与规划器不匹配。请使用同一版本的完整安装包。";
+            PlanValidator.Need(tools.Length == CadMcp.Names.Count,error);
+            foreach (var t in tools)
+            {
+                var name = ChatProtocol.Text(t,"name");
+                PlanValidator.Need(CadMcp.Names.ContainsKey(name) && !properties.ContainsKey(name) &&
+                    Equals(ChatProtocol.Get(ChatProtocol.Get(t,"annotations"),"readOnlyHint"),true),error);
+                var schema = ChatProtocol.Get(t,"inputSchema");
+                var fields = ChatProtocol.Get(schema,"properties") as Map;
+                var required = ChatProtocol.Items(ChatProtocol.Get(schema,"required"));
+                var expected = CadMcp.Fields(name);
+                PlanValidator.Need(ChatProtocol.Text(schema,"type") == "object" &&
+                    Equals(ChatProtocol.Get(schema,"additionalProperties"),false) &&
+                    fields != null && fields.Count == expected.Length && expected.All(fields.ContainsKey) &&
+                    required.Length == expected.Length && expected.All(required.Contains),error);
+                foreach (var pair in fields)
+                {
+                    var values = ChatProtocol.Items(ChatProtocol.Get(pair.Value,"enum"));
+                    PlanValidator.Need(ChatProtocol.Text(pair.Value,"type") == "string" &&
+                        (pair.Key == "key" ? values.Length == CadKnowledge.Keys.Length && CadKnowledge.Keys.All(values.Contains) :
+                        ChatProtocol.Get(pair.Value,"enum") == null && ChatProtocol.Text(pair.Value,"description") == PlanContract.Description(pair.Key)),error);
+                }
+                properties.Add(name,fields);
+            }
+        }
+        internal string Rules(bool geometry)
+        {
+            var keys = ChatProtocol.Items(ChatProtocol.Get(properties["kb.lookup"]["key"],"enum"));
+            string tool = geometry ? "plan.validate" : "design.review";
+            string field = geometry ? "geometry" : "design";
+            return "\n本轮 MCP tools/list 已确认。先按下列字段逐项自检。仅返回 " + tool + " 的 " + field +
+                " 内容，宿主负责封装，不加工具名和参数外壳。"+ChatProtocol.Text(properties[tool][field],"description") +
+                "\n可替代输出仅含 tool 和 query 的查询对象。geometry.calculate 的 query 对应 expression 字符串，kb.lookup 的 query 对应 key，限 " +
+                string.Join(",",keys.Cast<string>()) + "。只在指定局部修订时允许 replaceStep。";
         }
         private async Task<Map> Request(string method, Map args)
         {
@@ -143,7 +181,16 @@ namespace CadAssistant
         }
         internal async Task<string> Call(string name, object args)
         {
-            var r = await Request("tools/call", new Map { { "name", name }, { "arguments", args } });
+            var input = json.DeserializeObject(json.Serialize(args)) as Map;
+            if (!properties.TryGetValue(name,out var fields) || !CadMcp.ValidArguments(name,input))
+                throw new PlanIssue("调用前检查未通过，工具或参数不在已确认的清单中。");
+            foreach (var pair in fields)
+            {
+                var values = ChatProtocol.Items(ChatProtocol.Get(pair.Value,"enum"));
+                if (values.Length != 0 && !values.Contains(input[pair.Key]))
+                    throw new PlanIssue(pair.Key + " 只能选 " + string.Join(",",values.Cast<string>()));
+            }
+            var r = await Request("tools/call", new Map { { "name", name }, { "arguments", input } });
             var text = ChatProtocol.Text(ChatProtocol.Items(ChatProtocol.Get(r, "content")).FirstOrDefault(), "text");
             if (Convert.ToBoolean(ChatProtocol.Get(r, "isError"))) throw new PlanIssue(text);
             return text;

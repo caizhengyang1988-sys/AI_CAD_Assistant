@@ -59,6 +59,7 @@ namespace CadAssistant
 
     internal sealed class Design
     {
+        public decimal[] envelope { get; set; }
         public string layout { get; set; }
         public string title { get; set; }
         public string summary { get; set; }
@@ -80,6 +81,7 @@ namespace CadAssistant
     {
         public string id { get; set; }
         public string name { get; set; }
+        public string contact { get; set; }
         public int minBodies { get; set; }
         public string[] after { get; set; }
         public string[] joins { get; set; }
@@ -96,6 +98,7 @@ namespace CadAssistant
         public decimal[][] sections { get; set; }
         public decimal radius { get; set; }
         public string color { get; set; }
+        internal int SourceStep { get; set; }
         internal int N => "XYZ".IndexOf(axis);
         internal int U => N == 0 ? 2 : 0;
         internal int V => N == 1 ? 2 : 1;

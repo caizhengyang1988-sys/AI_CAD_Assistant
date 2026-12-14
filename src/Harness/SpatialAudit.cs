@@ -16,6 +16,8 @@ namespace CadAssistant
         internal string[] Issues;
         internal string Inventory;
         internal int Islands;
+        internal int RepairStep;
+        internal bool DesignConflict;
         private class Bounds
         {
             public SolidStep S;
@@ -35,7 +37,7 @@ namespace CadAssistant
         }
         private static Bounds Box(SolidStep s, int i, string name)
         {
-            var b = new Bounds { S = s, Index = i, Label = "F" + (i + 1) + " " + name + "(" + s.part + ")" };
+            var b = new Bounds { S = s, Index = i, Label = "F" + (i + 1) + "（原步骤 " + s.SourceStep + "）" + name + "(" + s.part + ")" };
             int n = s.N, u = s.U, v = s.V;
             switch (s.op)
             {
@@ -97,6 +99,12 @@ namespace CadAssistant
             {
                 double r = (double)s.size[0] / 2;
                 if (dx * dx + dy * dy > r * r) return false;
+                if (b.S.N == s.N && (b.S.op == "tube" || b.S.op == "cylinder"))
+                {
+                    double centers = Math.Sqrt(Math.Pow((double)(s.at[u]-b.S.at[u]),2) + Math.Pow((double)(s.at[v]-b.S.at[v]),2));
+                    double rb = (double)b.S.size[0]/2;
+                    if (centers > r+rb+Eps || (s.op == "tube" && centers+rb+Eps < (double)s.size[1]/2)) return false;
+                }
                 if (s.op == "tube" && Math.Max(x0 * x0, x1 * x1) + Math.Max(y0 * y0, y1 * y1) < Math.Pow((double)s.size[1] / 2, 2)) return false;
             }
             if (s.op == "box" && s.radius > 0)
@@ -133,22 +141,49 @@ namespace CadAssistant
         {
             var parts = plan.design.parts.ToDictionary(p => p.id);
             var boxes = plan.steps.Select((s, i) => s.op == "cut" ? null : Box(s, i, parts[s.part].name)).Where(b => b != null).ToArray();
+            var touches = new HashSet<(string,string)>();
             var parent = Enumerable.Range(0, boxes.Length).ToArray();
             Func<int, int> root = i => { while (parent[i] != i) i = parent[i]; return i; };
             for (int i = 0; i < boxes.Length; i++) for (int j = 0; j < i; j++)
                 {
                     var a = boxes[i]; var b = boxes[j];
-                    if (root(i) != root(j) && a.MinDistance(b) <= Eps && MayReach(a, b) && MayReach(b, a)) parent[root(i)] = root(j);
+                    if (a.MinDistance(b) <= Eps && MayReach(a, b) && MayReach(b, a))
+                    {
+                        parent[root(i)] = root(j);
+                        touches.Add((a.S.part,b.S.part)); touches.Add((b.S.part,a.S.part));
+                    }
                 }
             var groups = Enumerable.Range(0, boxes.Length).GroupBy(root).OrderByDescending(g => g.Count()).ToArray();
             var issues = new List<string>();
+            int repair = 0;
+            if (plan.design.envelope != null && boxes.Length != 0)
+            {
+                foreach (int k in Axes)
+                {
+                    double expected = (double)plan.design.envelope[k];
+                    double extent = boxes.Max(b => b.Hi[k]) - boxes.Min(b => b.Lo[k]);
+                    if (Math.Abs(extent - expected) > Math.Max(Eps,expected * .25))
+                        issues.Add("总体 " + "XYZ"[k] + " 向目标 " + F(expected) + " mm，当前正实体覆盖 " + F(extent) + " mm，偏差超过 25%。核对比例和中心位置。");
+                }
+            }
+            bool designConflict = issues.Count > 0;
             foreach (var part in parts.Values)
             {
                 int count = boxes.Count(b => b.S.part == part.id);
+                if (!string.IsNullOrEmpty(part.contact) && !touches.Contains((part.id,part.contact)))
+                {
+                    designConflict = true;
+                    issues.Add(part.id + " 与规划的支撑 " + part.contact + " 没有直接接触，请对齐接触面。");
+                }
                 if (count < part.minBodies) issues.Add(part.name + "(" + part.id + ") 需要至少 " + part.minBodies + " 个实体，当前 " + count + " 个。请补齐遗漏或对称件。");
             }
             if (groups.Length > 1 && plan.design.layout != "separate")
             {
+                // Target the original unexpanded row only when the detached group
+                // is unambiguous. Changing a parent could displace its dependants.
+                var detached = groups.Skip(1).SelectMany(g => g).Select(i => boxes[i].S.SourceStep).Distinct().ToArray();
+                if (issues.Count == 0 && detached.Length == 1 && detached[0] == boxes.Max(x => x.S.SourceStep))
+                    repair = detached[0];
                 issues.Add("应为连通产品，检测到 " + groups.Length + " 组分离的实体。请调整位置、尺寸或补充真实连接件。");
                 foreach (var g in groups.Skip(1).Take(8))
                 {
@@ -160,10 +195,15 @@ namespace CadAssistant
                                 select new { a = boxes[i], b = boxes[j], distance }).First();
                     string gap = pair.distance <= Eps ? "轮廓投影未接触" : "包围盒间距 " + F(pair.distance) + " mm，" +
                         string.Join("、", Axes.Where(k => pair.a.Gap(pair.b, k) > 0).Select(k => "XYZ"[k] + " 向至少 " + F(pair.a.Gap(pair.b, k)) + " mm"));
-                    issues.Add(pair.a.Label + " 与最近的 " + pair.b.Label + " " + gap + "。");
+                    var shift = Axes.Select(k => pair.b.Lo[k] > pair.a.Hi[k] ? pair.b.Lo[k] - pair.a.Hi[k] :
+                        pair.b.Hi[k] < pair.a.Lo[k] ? pair.b.Hi[k] - pair.a.Lo[k] : 0).ToArray();
+                    string suggestion = pair.distance <= Eps ? "核对孔、圆角和实际截面，必要时补支架。" :
+                        "若这里应直接相接，可将前者沿 XYZ 移动 [" + string.Join(",",shift.Select(F)) +
+                        "] mm 至包围盒接触，再检查实际轮廓和其余连接。";
+                    issues.Add(pair.a.Describe() + " 与最近的 " + pair.b.Describe() + " " + gap + "。" + suggestion);
                 }
             }
-            return new SpatialAudit { Islands = groups.Length, Issues = issues.ToArray(), Inventory = string.Join("\n", boxes.Select(b => b.Describe())) };
+            return new SpatialAudit { DesignConflict = designConflict, RepairStep = repair, Islands = groups.Length, Issues = issues.ToArray(), Inventory = string.Join("\n", boxes.Select(b => b.Describe())) };
         }
     }
 }

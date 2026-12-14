@@ -16,24 +16,30 @@ namespace CadAssistant
             string reason,bool expectFailure,string output=null)
         {
             var worker=new WorkerFixture();
-            int api=0,checks=0;
+            int api=0,checks=0,compiles=0;
+            bool spatial = reason==null;
             var reviewer=new PreviewReview("text",(instructions,prompt,png,ct)=>{
                 Check(png==null&&prompt.Contains(title) && prompt.Contains("F1"),"review context");
                 checks++;
-                if(expectFailure && checks==5)throw new ChatError("HTTP 401");
+
                 if(checks==1 && reason!=null)
                     return Task.FromResult(Tests.Json.Serialize(new{status="revise",summary="需要补全",issues=new[]{reason}}));
                 return Task.FromResult(Ready());
             });
-            var session=new DshSession(worker.Send,_=>{},(instruction,prompt,ct)=>{
+            var session=new DshSession(worker.Send,line=>{if(line.StartsWith("MCP · plan.validate")) compiles++;},(instruction,prompt,ct)=>{
                 api++;
                 if(api==1)return Task.FromResult(Sample(subject,"design"));
                 if(api==2)return Task.FromResult(first);
+                if (expectFailure && api == 6) throw new ChatError("HTTP 401");
+                Check(api<=6,"unexpectedly repeated correction");
+                if (spatial && api == 3) Check(instruction.Contains("沿 XYZ 移动") && instruction.Contains("原步骤"),"actionable spatial feedback");
                 Check(instruction.Contains("校验反馈") && instruction.Contains(reason??"分离"),"feedback reached planner");
                 return Task.FromResult(replacement);
             },CancellationToken.None,reviewer,(ms,ct)=>Task.CompletedTask);
             var plan=await worker.Pump(session.Plan(title,false,"test"),session.Receive);
-            Check(plan.review.blocked==expectFailure && checks==(expectFailure?5:2) && api==checks+1,"independent review and recoverable draft");
+            Check(plan.review.blocked==expectFailure && checks==(expectFailure?0:spatial?1:2) && compiles==checks &&
+                api==(expectFailure?6:3),"preflight gates MCP and independent review, preserves draft");
+            Console.WriteLine("PASS " + subject + " · planner " + api + " · plan.validate " + compiles + " · independent reviews " + checks);
             if(expectFailure)Check(plan.preview,"unresolved draft not executable");
             else Check(plan.review.history.Length==2 && plan.review.islands==1 && !plan.preview,"verified correction");
             if(output!=null){
@@ -58,7 +64,7 @@ namespace CadAssistant
             var brokenPlane=Tests.Json.Serialize(raw);
             var p=await Run("chair","生成一把带扶手和五爪滚轮底座的办公椅。",brokenChair,chair,null,false,Path.Combine(root,"chair-check.json"));
             Check(p.review.history[0].Contains("间距") && p.steps.Length==17,"chair gap");
-            await Run("airliner","生成一架民航客机的桌面展示模型。",brokenPlane,air,"缺少主翼，两个发动机悬空",false,Path.Combine(root,"plane-check.json"));
+            await Run("airliner","生成一架民航客机的桌面展示模型。",brokenPlane,air,null,false,Path.Combine(root,"plane-check.json"));
             // Even if everything touches, a missing component must trigger a correction.
             string simple=Sample("cube","geometry");
             var more=PlanValidator.Parse(simple);

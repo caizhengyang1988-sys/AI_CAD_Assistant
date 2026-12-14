@@ -1,6 +1,6 @@
 # AI 建模助手 · AI_CAD_Assistant
 
-**Windows x64 · v0.10.1 · DeepSeek Harness 0.3.0-rc.2 与本机 CAD MCP**
+**Windows x64 · v0.11.0 · DeepSeek Harness 0.3.0-rc.2 与本机 CAD MCP**
 
 [下载 Windows 运行包](https://github.com/caizhengyang1988-sys/AI_CAD_Assistant/raw/refs/heads/main/dist/AI_CAD_Assistant-win-x64.zip) · [使用与验收指南](docs/Harness-Guide.md) · [SOLIDWORKS 连接说明](docs/SOLIDWORKS-Guide.pdf) · [校验值](dist/SHA256SUMS) · [源码](src/) · [自动化测试](tests/)
 
@@ -13,15 +13,21 @@
 
 上图由自动化测试数据生成。产品名称不决定脚本，示例只提供提示词。九份模拟模型响应放在 tests/Plans，仅用于开发测试，不随程序分发。实际造型和规划质量取决于大模型与几何操作的适用范围。
 
-## 0.10.1 更新说明
+## 0.11.0 更新说明
 
-完全退出旧版，将整个 ZIP 解压到新目录，启动该目录下的 AI_CAD_Assistant.exe。核对左上角版本为 **v0.10.1**。旧目录和旧快捷方式仍会打开原来的版本。模型配置和任务记录沿用当前 Windows 账户的数据。
+完全退出旧版，将整个 ZIP 解压到新目录，启动该目录下的 AI_CAD_Assistant.exe。核对左上角版本为 **v0.11.0**。旧目录和旧快捷方式仍会打开原来的版本。模型配置和任务记录沿用当前 Windows 账户的数据。
+
+本版重点改进首次规划、工具调用前校验和参考图输入。
+
+- **字段预检**。每个任务读取本机 MCP 的 `tools/list`，核对工具、参数和枚举。规划器按当前阶段收到从同一份字段定义生成的约束。宿主在调用前检查嵌套设计及几何数据，合并反馈多处字段问题。可无歧义转换的坐标、尺寸别名在本地处理。
+- **尺度与接触**。设计可声明总外廓、支撑关系，几何可直接引用已有特征的接触面。发现数量不足、悬空或外廓偏差过大时，先反馈所在步骤、位置范围和可确定的方向间距，跳过该草案的 MCP 编译和模型复核。明确要求分立的布局保留分立。
+- **参考图**。选“仅生成”或“建模运行”，点击“参考图”，可单独输入关键词联网搜图，或选择本机图片。确认后发送需求，视觉模型在需求分解阶段参考图像，文字尺寸优先。查图与图片输入均由用户主动选择。详见[随包指南](docs/Harness-Guide.md)。
 
 本版集成 [DeepSeek Harness dsh-v0.3.0-rc.2](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.3.0-rc.2)。启动建模后，可在 **思考与执行详情** 中核对 DSH 与 MCP 协议版本。官方 API 继续用 `deepseek-flash` 调用 V4.1-Flash-1214，支持几何四视图复核。Pro 保留 `deepseek-v4-pro`，自动使用文本复核。具体模型映射取决于[服务商当前部署](https://api-docs.deepseek.com/zh-cn/quick_start/pricing/)。
 
-| 组件 | v0.10.1 更新与兼容性 |
+| 组件 | v0.11.0 版本与兼容性 |
 | --- | --- |
-| 内嵌 DSH | 18 个嵌入模块由 0.3.0-rc.1 升级至 0.3.0-rc.2。每个任务独占内存会话，工具串行执行。测试检查 15 项 CAD 技能的注册、分阶段加载与修订期间的可用性 |
+| 内嵌 DSH | 18 个嵌入模块沿用 0.3.0-rc.2。每个任务独占内存会话，工具串行执行。测试检查 15 项 CAD 技能的注册、分阶段加载与修订期间的可用性 |
 | 本机 CAD MCP | 沿用 [2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning) 协议。官方客户端 2.5.0 分别按旧版、自动协商、指定新版三种方式调用全部 5 个工具。保留 2024-11-05 至 2025-11-25 四版旧握手 |
 | 运行时依赖 | Cordis 4.2.0、Timer 1.3.0、Cosmokit 1.10.0、Schemastery 3.20.0。继续通过 npm overrides 使用 Zod 4.6.7，覆盖 DSH 声明的 4.6.6 |
 | 界面与构建 | WebView2 SDK 1.0.4402.50、Marked 18.4.1、Earcut 3.2.4、esbuild 0.28.2。WebView2 Evergreen Runtime 由 Windows 单独维护 |
@@ -52,7 +58,7 @@ rc.2 提供的电脑操作插件及 `cua-mcp` 模板不在 CAD 助手的工具�
 
 每次生成方案后，助手先检查部件数量、空间连通性及可确定的分离间距。它使用与预览相同的几何单独绘制四个方向，按配置请模型核对关键部件是否齐全、位置是否合理。问题会反馈给规划器，每次修订都重新检查。停止时有可保留的方案或复核遇到不可自动处理的错误时以 **待修订** 草案显示，不提供可执行宏。点 **带入问题重新规划** 可将检查结果加入下一次需求。建模前复核独立于执行后的实机回读。
 
-模型扳手菜单中的 **建模前几何复核** 默认自动匹配。官方 DeepSeek Flash 的 Chat Completions 或 Responses 接口使用图片，其余配置自动使用文本。也可明确选用多视图、仅参数或本机检查。图像仅含程序重新绘制的几何和视角标签，不截屏桌面、其他应用、聊天记录或密钥。模型复核及返工可能增加费用。参见 [DeepSeek 图像理解](https://api-docs.deepseek.com/guides/vision/) 和 [模型能力表](https://api-docs.deepseek.com/zh-cn/quick_start/pricing/)。
+模型扳手菜单中的 **建模前几何复核** 默认自动匹配。官方 DeepSeek Flash 的 Chat Completions 或 Responses 接口使用图片，其余配置自动使用文本。也可明确选用多视图、仅参数或本机检查。复核图像仅含程序重新绘制的几何和视角标签，不截屏桌面、其他应用、聊天记录或密钥。模型复核及返工可能增加费用。参见 [DeepSeek 图像理解](https://api-docs.deepseek.com/guides/vision/) 和 [模型能力表](https://api-docs.deepseek.com/zh-cn/quick_start/pricing/)。
 
 **以下是自动化回归测试中由实际预览渲染器生成的四视图。** 左图模拟问题，右图使用测试替身给出的修订方案。测试验证复核流程和画面变化，不衡量在线模型的生成成功率。
 
@@ -84,7 +90,7 @@ rc.2 提供的电脑操作插件及 `cua-mcp` 模板不在 CAD 助手的工具�
 
 ### 运行时与工具
 
-- 15 项内置技能由 DSH 注册和按阶段加载。两阶段通常各调用模型一次，开启模型复核后另有一次审查。参数校验和几何复核反复失败时改为分部件生成，模型请求采用单次超时。模型可查询本地知识和计算表达式。密钥保留在桌面端，建模不拼接聊天历史或进行联网搜索。
+- 15 项内置技能由 DSH 注册和按阶段加载。两阶段通常各调用模型一次，开启模型复核后另有一次审查。参数校验和几何复核反复失败时改为分部件生成，模型请求采用单次超时。模型可查询本地知识和计算表达式。密钥保留在桌面端，建模不拼接聊天历史。未点击联网搜图时，不向图片服务发送信息。
 - 通过标准输入输出启动同一程序的 `--cad-mcp` 模式。提供 `kb.lookup`、`geometry.calculate`、`design.review`、`plan.validate`、`script.preview`。只返回数据或脚本文本，不提供任意代码执行、文件写入或 COM 写操作。已移植 [solidworks-mcp-server](https://github.com/AvishakeAdhikary/solidworks-mcp-server) 的部分特征调用方式，未启动第三方 Python 服务。
 - 仅桌面宿主可授权和派发。首次实测明确失败时，程序最多规划一次新修订，按当前权限重新授权并保留原文档。若执行状态不明，仅允许核对或人工结束，不重发。历史任务详情使用 Windows DPAPI 加密，WebView2 会话会缓存任务卡。删除对话不会清除独立的派发记录。
 - 核心模块、版本和许可见 [DSH-NOTICES.txt](src/DSH-NOTICES.txt) 和 [CAD-THIRD-PARTY.txt](src/CAD-THIRD-PARTY.txt)。程序未内置通用终端、文件系统工具或插件市场。运行时、摘要、阶段顺序或通信异常时，任务会停止。
@@ -261,6 +267,9 @@ End Sub
 | `AGENTS.md` | 主分支交付和运行包核对约定 |
 | `docs/progress.png`、`tests/recovery_smoke.py` | 建模进度实测截图及折叠、展开、实时示意和小窗口测试 |
 | `docs/Harness-Guide.md`、`docs/harness.png` | 建模使用、验收与数据边界，任务卡示例 |
+| `src/Harness/PlanContract.cs`、`tests/Harness/PlanningTests.cs` | 设计与特征的字段定义、规划前检查、贴面位置与重新估算测试 |
+| `src/Harness/ReferenceImages.cs`、`src/UI/reference.js` | 公开图片检索、来源限制、选图和单次任务的图像处理 |
+| `tests/Harness/ImageTests.cs`、`tests/reference_smoke.py` | 匿名请求、主机限制、选图、缩放、模型切换与存储隔离测试 |
 | `src/UI/preview.js`、`earcut.min.js` | 近似几何网格、带孔轮廓三角化、深度缓冲与旋转交互 |
 | `runtime/skills.mjs` | 通用规划、参数、专业设计和核验方法 |
 | `src/Harness/CadMcp.cs` | 本机 MCP 客户端、工具清单和调用接口 |

@@ -48,20 +48,21 @@ namespace CadAssistant
             "只输出JSON对象，正确时用{\"status\":\"pass\",\"summary\":\"已核对的具体部件\",\"issues\":[]}，" +
             "有错误时用{\"status\":\"revise\",\"summary\":\"结论\",\"issues\":[\"部件及F编号、问题、修正方向或毫米值\"]}。至多6条，禁止代码。";
         internal async Task<ReviewRecord> Check(string request, PartPlan p, string geometry, int round,
-            Func<Task<string>> capture, Action<string> progress, CancellationToken ct, Action<string> statusLine = null)
+            Func<Task<string>> capture, Action<string> progress, CancellationToken ct, Action<string> statusLine = null, SpatialAudit planned = null)
         {
-            var check = SpatialAudit.Check(p);
+            var check = planned ?? SpatialAudit.Check(p);
+            bool preflight = check.Issues.Length > 0;
             var problems = check.Issues.ToList();
             var report = new ReviewRecord
             {
                 round = round,
-                mode = mode,
+                mode = preflight ? "local" : mode,
                 islands = check.Islands,
                 LocalDefects = problems.Count,
                 summary = "本机检查了实体数量和空间连通性，未检查外观。"
             };
             progress("第 " + round + " 轮 · " + p.BodyCount + " 个实体 · " + check.Islands + " 组空间连通区域");
-            if (mode != "local")
+            if (!preflight && mode != "local")
             {
                 try
                 {
@@ -105,7 +106,7 @@ namespace CadAssistant
             ct.ThrowIfCancellationRequested();
             report.issues = problems.Distinct().Take(16).ToArray();
             report.blocked = report.issues.Length != 0;
-            string line = "第 " + round + " 轮 · " + (report.blocked ? "发现问题 · " + string.Join(" / ", report.issues.Take(3)) : report.summary);
+            string line = (preflight ? "规划预检 · " : "") + "第 " + round + " 轮 · " + (report.blocked ? "发现问题 · " + string.Join(" / ", report.issues.Take(3)) : report.summary);
             progress(line);
             history.Add(line);
             if (history.Count > 40) history.RemoveAt(0);

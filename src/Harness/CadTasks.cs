@@ -61,7 +61,7 @@ namespace CadAssistant
         {
             if (!disposed) reply("cadProgress", new { id = request, line, result });
         }
-        internal async Task<object> Handle(int id, string op, string ticket, string model, string contextId, string text, string mode)
+        internal async Task<object> Handle(int id, string op, string ticket, string model, string contextId, string text, string mode, string reference = null)
         {
             request = id; cancelledByUser = false;
             using (var cancel = new CancellationTokenSource())
@@ -85,6 +85,8 @@ namespace CadAssistant
                         var profile = settings.Model(model);
                         profile.RequireApi();
                         if (profile.contextId != contextId) throw new InvalidOperationException("模型配置已变化，请重新选择。");
+                        if (reference != null && op != "cad.plan") throw new InvalidOperationException("仅新建任务可以附加参考图。");
+                        ReferenceImages.Validate(reference,profile);
                         var job = new CadJob
                         {
                             version = "concept-v2",
@@ -216,7 +218,12 @@ namespace CadAssistant
                             }
                         };
                         session = new DshSession(reply, trace,
-                            (rules, prompt, ct) => invoke(rules, prompt, null, ct), cancel.Token, new PreviewReview(PreviewReview.Mode(profile), invoke), status: status);
+                            (rules, prompt, ct) =>
+                            {
+                                if (reference == null || !session.DesignPending) return invoke(rules,prompt,null,ct);
+                                status("参考图 · 正在按轮廓、尺寸比例和支撑位置规划");
+                                return invoke(rules + ReferenceImages.Instructions,prompt,reference,ct);
+                            }, cancel.Token, new PreviewReview(PreviewReview.Mode(profile), invoke), status: status);
                         session.PreviewChanged = (p, label) =>
                         {
                             if (disposed || cancel.IsCancellationRequested || request != id) return;

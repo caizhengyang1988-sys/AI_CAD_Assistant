@@ -197,11 +197,21 @@ namespace CadAssistant
         static async Task Main(string[] args)
         {
             if(args.Length==1 && args[0]=="--cad-mcp"||args.Length==1&&args[0]=="--cad-kb"){CadKnowledge.Serve();return;}
+            if(args.Length==1 && args[0]=="--live-references")
+            {
+                foreach (string term in new[]{"办公椅","民航客机"})
+                {
+                    var matches = await ReferenceImages.Search(term,CancellationToken.None);
+                    Require(matches.Length>0 && matches.Length<=3,"live thumbnail matches");
+                    Console.WriteLine("PASS public image lookup " + term + " · " + matches.Length + " thumbnails");
+                }
+                return;
+            }
             string root=Path.Combine(Path.GetTempPath(),"cadtest-"+Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(root);
             try
             {
-                await McpTests.RunAll();await RetryTests.RunAll();Basics(root);MultiBody();await Planner(root);await ReviewTests.RunAll(root);await RecoveryTests.RunAll();await Flow(root);
+                await McpTests.RunAll();await PlanningTests.RunAll();await ImageTests.RunAll();await RetryTests.RunAll();Basics(root);MultiBody();await Planner(root);await ReviewTests.RunAll(root);await RecoveryTests.RunAll();await Flow(root);
                 if(args.Length==2 && args[0]=="--fixtures") {
                     Directory.CreateDirectory(args[1]);
                     foreach(string f in Directory.GetFiles(root).Select(Path.GetFileName).Where(f=>f.EndsWith(".swb")||f.EndsWith("-check.json")||f=="ui.json"))
@@ -217,7 +227,7 @@ namespace CadAssistant
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage r,CancellationToken token)
         {
             var request=await r.Content.ReadAsStringAsync();
-            Tests.Require(request.Contains("SOLIDWORKS")&&!request.Contains("web_search") && !request.Contains("tools") &&
+            Tests.Require(request.Contains("SOLIDWORKS")&&!request.Contains("web_search") && ChatProtocol.Get(Tests.Json.DeserializeObject(request),"tools")==null &&
                 r.Headers.UserAgent.ToString().Contains("deepseek-harness/"+DshSession.Version) && r.RequestUri.Host=="example.invalid" && r.Headers.Authorization.Parameter=="test","request");
             var payload=Tests.Json.DeserializeObject(request);
             var msgs=ChatProtocol.Items(ChatProtocol.Get(payload,"messages"));

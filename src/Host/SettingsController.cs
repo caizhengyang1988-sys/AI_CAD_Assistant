@@ -21,9 +21,11 @@ namespace CadAssistant
             public bool unload { get; set; }
             public string text { get; set; }
             public string contextId { get; set; }
+            public string reference { get; set; }
             public int cancelId { get; set; }
         }
 
+        private System.Threading.CancellationTokenSource imageSearch;
         private readonly JavaScriptSerializer json = new JavaScriptSerializer();
         private readonly Form owner;
         private readonly CadTasks tasks;
@@ -76,6 +78,12 @@ namespace CadAssistant
             catch { return; }
             if (request == null || disposed) return;
             int id = request.id;
+            if (request.op == "reference.cancel")
+            {
+                imageSearch?.Cancel();
+                reply("settings",new { id, result=true });
+                return;
+            }
             if (request.op == "cad.pause" || request.op == "cad.resume")
             {
                 reply("settings", new { id, result = tasks.Pause(request.cancelId, request.op == "cad.pause") });
@@ -109,8 +117,20 @@ namespace CadAssistant
 
         private async Task<object> Process(Request r)
         {
+            if (r.op == "reference.search")
+            {
+                var profile = settings.Model(r.model);
+                if (!profile.options.webSearch || profile.contextId != r.contextId || PreviewReview.Mode(profile) != "image")
+                    throw new InvalidOperationException("请启用联网搜索并选择支持图像的模型配置。");
+                using (var cancel = new System.Threading.CancellationTokenSource())
+                {
+                    imageSearch = cancel;
+                    try { return await ReferenceImages.Search(r.text,cancel.Token); }
+                    finally { imageSearch = null; }
+                }
+            }
             if (r.op != null && r.op.StartsWith("cad.",StringComparison.Ordinal))
-                return await tasks.Handle(r.id,r.op,r.ticket,r.model,r.contextId,r.text,r.mode);
+                return await tasks.Handle(r.id,r.op,r.ticket,r.model,r.contextId,r.text,r.mode,r.reference);
             if (r.op == "sw.script" || r.op == "sw.resume" || r.op == "sw.run")
             {
                 using (tasks.Acquire())
@@ -226,6 +246,7 @@ namespace CadAssistant
         public void Dispose()
         {
             disposed = true;
+            imageSearch?.Cancel();
             watch.Dispose();
             tasks.Dispose();
             sw.Dispose();

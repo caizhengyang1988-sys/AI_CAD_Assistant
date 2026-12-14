@@ -19,6 +19,7 @@
   <script defer src="dsh.js"></script>
   <script defer src="earcut.min.js"></script>
   <script defer src="preview.js"></script>
+  <script defer src="reference.js"></script>
   <script defer src="cad.js"></script>
   <script defer src="app.js"></script>
 </head>
@@ -65,7 +66,7 @@
 <div id="app">
   <header id="titlebar">
     <img class="brand" src="brand.svg" alt="" draggable="false">
-    <h1>AI 建模助手 <small id="app-version">v0.10.1</small></h1>
+    <h1>AI 建模助手 <small id="app-version">v0.11.0</small></h1>
     <button id="new" class="icon-btn" aria-label="新建对话" title="新建对话  Ctrl+N"><svg><use href="#i-compose"/></svg></button>
     <button id="history" class="icon-btn" aria-label="历史对话" title="历史对话  Ctrl+H"><svg><use href="#i-history"/></svg></button>
     <div class="divider native"></div>
@@ -104,6 +105,7 @@
       <button data-mode="preview" aria-pressed="false" title="只生成脚本，不执行">仅生成</button>
       <button data-mode="build" aria-pressed="false" title="新建零件，按当前权限执行">建模运行</button>
     </div>
+    <button id="reference" aria-haspopup="dialog" aria-pressed="false" hidden>参考图</button>
     <button id="task-history" aria-haspopup="dialog"><svg><use href="#i-history"/></svg>任务记录</button>
   </div>
   <section id="composer" aria-label="输入消息">
@@ -282,6 +284,23 @@
   <div id="sessions"></div>
   <small>仅保存在此设备上，最多保留 30 个对话。</small>
 </dialog>
+<dialog id="reference-dialog" aria-labelledby="reference-heading" class="config">
+  <div class="dialog-title"><h3 id="reference-heading">本次建模参考图</h3><button class="icon-btn dismiss" aria-label="关闭参考图"><svg><use href="#i-x"/></svg></button></div>
+  <div class="config-body">
+    <label class="field" for="reference-query">只向维基百科发送下方关键词，请勿填写保密信息</label>
+    <div class="ref-row"><input class="control" type="search" id="reference-query" maxlength="60" autocomplete="off" placeholder="公开物品名，例如 办公椅"><button class="action" id="reference-search">联网搜图</button></div>
+    <div id="reference-gallery"></div>
+    <small role="status" id="reference-status"></small>
+    <img id="reference-preview" alt="待确认的建模参考图" hidden>
+    <small id="reference-source"></small>
+    <small id="reference-destination"></small>
+    <input id="reference-file" type="file" accept="image/png,image/jpeg,image/webp" hidden>
+  </div>
+  <div class="config-actions">
+    <button class="action" id="reference-local">本机图片</button><span></span>
+    <button class="action" id="reference-remove">移除</button><button class="action strong" id="reference-use" disabled>使用此图</button>
+  </div>
+</dialog>
 <dialog id="jobs" aria-labelledby="jobs-heading">
   <div class="dialog-title"><h3 id="jobs-heading">建模任务</h3><button class="icon-btn dismiss" aria-label="关闭任务记录"><svg><use href="#i-x"/></svg></button></div>
   <div id="job-list"></div>
@@ -290,7 +309,7 @@
 <dialog id="about" aria-labelledby="about-heading">
   <div class="dialog-title"><h3 id="about-heading">使用说明</h3><button class="icon-btn dismiss" aria-label="关闭说明"><svg><use href="#i-x"/></svg></button></div>
   <p>发送时，当前文字及此对话中同一模型配置下最近的完整问答会发往已选服务。模型之间不共享上下文。普通对话不会执行宏。</p>
-  <p>“仅生成”提供概念预览和脚本。“建模运行”按右下角权限新建未保存零件，可包含多个实体。先配置模型 API 地址和密钥。DSH 将本次需求、设计参数和必要的反馈发给所选模型，不上传 CAD 文件。自动纠错会持续调用模型并可能计费，可随时暂停或停止。视觉复核仅发送程序绘制的四视图及必要的参数，不读取桌面。可在模型配置中更改复核方式。未指定尺寸时，模型会注明估算值。</p>
+  <p>“仅生成”提供概念预览和脚本。“建模运行”按右下角权限新建未保存零件，可包含多个实体。先配置模型 API 地址和密钥。DSH 将本次需求、设计参数和必要的反馈发给所选模型，不上传 CAD 文件。自动纠错会持续调用模型并可能计费，可随时暂停或停止。可用“参考图”单独搜图或选本机图片，选中后会在需求分解时附图。视觉复核仅发送程序绘制的四视图及必要的参数，不读取桌面。可在模型配置中更改复核方式。未指定尺寸时，模型会注明估算值。</p>
   <p>任务记录单独加密保存。核验明确失败时最多自动修订一次，修订件按当前权限重新授权。若结果不明，请先在任务记录中核对，避免重复创建。</p>
   <p>联网开关按模型保存。开启时，服务可根据问题搜索公开网页，可能产生额外费用。点击回复下的来源可复制网址。</p>
   <p>左下角配置 SOLIDWORKS 连接与 VBA，右下角管理执行权限。完全访问会跳过执行确认，请仅运行可信脚本。</p>

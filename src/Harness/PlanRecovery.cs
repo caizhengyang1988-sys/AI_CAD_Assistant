@@ -41,23 +41,24 @@ namespace CadAssistant
         }
         internal void Start(Design d)
         {
-            design = d; working = null; Reset();
+            design = d; working = lastGeometry = review = null;
+            committed = null; unchanged = part = 0; Reset();
         }
         private void Reset()
         {
             target = failures = malformed = repeats = 0; previous = null; recent.Clear();
         }
-        internal void Reviewed(string geometry, string issues)
+        internal void Reviewed(string geometry, string issues, int repairStep = 0)
         {
             working = geometry; review = issues;
-            committed = null; target = 0; failures = malformed = 0;
+            committed = null; target = repairStep; failures = malformed = 0;
             Remember(issues);
             unchanged = geometry == lastGeometry ? unchanged + 1 : 0;
             lastGeometry = geometry;
-            if (unchanged >= 2 || repeats >= 2)
+            if (unchanged >= 2 || repeats >= 2 || (unchanged >= 1 && issues.Contains("分离的实体")))
             {
                 progress("多轮复核仍有相同问题 · 按部件重建接触关系");
-                committed = new List<object>(); part = 0; unchanged = 0;
+                committed = new List<object>(); part = 0; unchanged = target = 0;
             }
         }
         private void Remember(string problem)
@@ -149,7 +150,8 @@ namespace CadAssistant
                     var old = design.parts.FirstOrDefault(x => x.id == id);
                     var label = PlanValidator.Text(p, "name");
                     if (old == null || (label.Length != 0 && label != old.name) ||
-                        p.Keys.Except(new[]{"id","name","joins","after","minBodies"}).Any() ||
+                        p.Keys.Except(PlanContract.PartFields.Split(' ')).Any() ||
+                        (p.ContainsKey("contact") && PlanValidator.Text(p,"contact") != old.contact) ||
                         new[]{"after","joins"}.Any(k => p.ContainsKey(k) && !PlanValidator.List(p,k).SequenceEqual(k == "after" ? old.after : old.joins)) ||
                         (p.ContainsKey("minBodies") && PlanValidator.Get(p,"minBodies")?.ToString() != old.minBodies.ToString()))
                         throw new InvalidOperationException("addParts 重复声明 " + id + " 且定义冲突。现有组直接在 steps 引用，新增组另取唯一 id。");
@@ -160,6 +162,19 @@ namespace CadAssistant
             foreach (var row in PlanValidator.List(m, "steps", 1, 128))
             {
                 var step = PlanValidator.Object(row);
+                void Alias(string name, string canonical)
+                {
+                    if (!step.TryGetValue(name,out var value) || step.ContainsKey(canonical)) return;
+                    step.Remove(name); step[canonical] = value;
+                    progress("字段预检 · " + name + " → " + canonical);
+                }
+                if (!(step.ContainsKey("position") && step.ContainsKey("center")))
+                {
+                    Alias("position","at");
+                    if (new[]{"box","tube","cylinder"}.Contains(PlanValidator.Text(step,"op"))) Alias("center","at");
+                }
+                if (new[]{"box","tube","cylinder"}.Contains(PlanValidator.Text(step,"op")))
+                    Alias("dimensions","size");
                 if (PlanValidator.Get(step,"at") is Map coords && coords.Count == 3)
                 {
                     var keys = new[] {"x","y","z"};
@@ -202,6 +217,8 @@ namespace CadAssistant
                 var rows = PlanValidator.List(saved,"steps",1,128).ToList();
                 var replacement = PlanValidator.List(m,"steps",1,128);
                 if (target > rows.Count || rows.Count-1+replacement.Length > 128) throw new InvalidOperationException("步骤号或替换数量越界。");
+                if (replacement.Length != 1 && rows.Skip(target).Any(r => json.Serialize(ChatProtocol.Get(r,"at")).Contains("@")))
+                    throw new InvalidOperationException("后续步骤存在锚点，请等长替换或重新提交完整方案并更新锚点编号。");
                 rows.RemoveAt(target-1); rows.InsertRange(target-1,replacement);
                 saved["steps"] = rows.ToArray();
                 progress("局部修订第 " + target + " 步 · 其余步骤沿用并重新校验");
@@ -266,7 +283,8 @@ namespace CadAssistant
                 }
                 else if (design != null && committed == null && reason.StartsWith("缺少部件 ", StringComparison.Ordinal))
                     ShowPrefix(128);
-                if (design != null && committed == null && (malformed >= 2 || failures >= 5))
+                if (design != null && committed == null && (malformed >= 2 || failures >= 5 ||
+                    (repeats > 0 && reason.Contains("字段预检"))))
                 {
                     progress("切换为分部件生成 · 每组通过后保留进度");
                     committed = new List<object>(); part = 0; working = null; target = 0;

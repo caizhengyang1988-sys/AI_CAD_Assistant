@@ -10,6 +10,8 @@ window.CadUI = (() => {
   function select(next) {
     if (running) return;
     mode = next;
+    $('reference').hidden=mode==='chat';
+    if(mode==='chat')CadReference.clear();
     for (const el of document.querySelectorAll('[data-mode]'))
       el.setAttribute('aria-pressed',String(el.dataset.mode === mode));
     $('composer').classList.toggle('cad-active',mode !== 'chat');
@@ -17,7 +19,7 @@ window.CadUI = (() => {
     $('prompt').focus();
   }
   function sync(busy) {
-    for (const el of document.querySelectorAll('[data-mode],#task-history,#cad-example,.job-action'))
+    for (const el of document.querySelectorAll('[data-mode],#reference,#task-history,#cad-example,.job-action'))
       el.disabled = busy;
     if (mode !== 'chat') {
       $('prompt').placeholder = mode === 'preview' ? '描述产品，先查看方案与脚本' :
@@ -69,6 +71,7 @@ window.CadUI = (() => {
       }
       const note=node('div','plan-note');
       note.append(node('p','',d.summary),node('p','','假设与简化 · '+(d.assumptions||'无额外说明')));
+      if(d.envelope)note.append(node('p','','目标外廓 XYZ · '+d.envelope.join(' × ')+' mm'));
       if(job.repaired)note.append(node('p','','修订自 '+job.parent));
       fold('需求分析',note);
       const edits=node('div','param-list'),controls=[];
@@ -99,6 +102,7 @@ window.CadUI = (() => {
         const item=button('',()=>{selectFeature(i);scene.scrollIntoView({block:'nearest'});}),desc=node('span','',name(s.part)+' · '+names[s.op]);
         desc.append(node('small','',s.axis+' 轴 · 中心 ('+s.at.join(', ')+')'+(s.size.length?' · '+s.size.join(' × '):'')+' mm'));
         if(part?.after.length)desc.append(node('small','','依赖 '+part.after.map(name).join('、')));
+        if(part?.contact)desc.append(node('small','','规划接触 '+name(part.contact)));
         if(part?.joins.length)desc.append(node('small','','允许搭接 '+part.joins.map(name).join('、')));
         item.append(node('b','','F'+(i+1)),desc);plan.append(item);
       }
@@ -268,7 +272,7 @@ window.CadUI = (() => {
         for(const line of turn.trace)details.append(node('p','',line));
         error.append(details);
       }
-      error.append(button('复制诊断信息',()=>events.copy(['AI 建模助手 0.10.1',turn.error,...(turn.trace||[])].join('\n')),'text-action'));
+      error.append(button('复制诊断信息',()=>events.copy(['AI 建模助手 0.11.0',turn.error,...(turn.trace||[])].join('\n')),'text-action'));
       reply.append(error);
       if(!turn.job && /HTTP|超时|服务|API|配置|Token/.test(turn.error))
         reply.append(button('检查模型配置',events.configure,'action job-action'));
@@ -336,7 +340,7 @@ window.CadUI = (() => {
       }
       if(op==='plan') {
         progress('正在分解需求和估算尺寸…');
-        turn.job=await request(turn.prepare?'prepare':'plan',{text:turn.text,mode:turn.cad,model:p.id,contextId:p.contextId,ticket:turn.prepare});
+        turn.job=await request(turn.prepare?'prepare':'plan',{text:turn.text,mode:turn.cad,model:p.id,contextId:p.contextId,ticket:turn.prepare,reference:turn.prepare?undefined:CadReference.take(p)});
         turn.model=turn.job.model;
         if(turn.job.preview || turn.cad!=='build' || signal.aborted)return;
         op='run';

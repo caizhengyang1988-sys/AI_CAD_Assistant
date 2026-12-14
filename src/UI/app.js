@@ -84,6 +84,7 @@
     $('need-api').hidden=true;
     const menu = $('model-menu');
     const current = Models.get(active().model);
+    CadReference.sync(current);
     $('model-icon').replaceChildren(modelIcon(current.options.icon));
     $('model-name').textContent = current.options.name;
     $('model').title = current.options.name + ' · ' + current.options.modelId;
@@ -262,9 +263,10 @@
     const p = Models.get(s.model);
     if(!configured(p))return;
     if(CadUI.mode()!=='chat'){
-      if(s.files.length){toast('新建零件仅接收文字，请先移除附件');return;}
+      if(s.files.length){toast('请移除普通附件，图片可从“参考图”单独选择');return;}
       const turn={text,files:[],cad:CadUI.mode(),profileId:p.id,model:p.options.name,state:'running'};
       if(s.prepare && text===s.prepare.text && turn.cad==='build')turn.prepare=s.prepare.id;
+      if(turn.prepare && CadReference.has())return toast('复用已核对方案时请先移除参考图');
       delete s.prepare;
       if(s.revising) {
         const old=s.turns.find(t=>t.job?.id===s.revising)?.job;
@@ -440,6 +442,7 @@
   });
   window.addEventListener('resize', resizeInput);
   $('app').inert = true;
+  CadReference.start(()=>Models.get(active().model));
   CadUI.start({button:setButton,copy:events.copy,toast,prompt:setPrompt,action:taskAction,configure:events.configure,
     recheck:job=>{
       const s=active(),p=Models.get(s.model);
@@ -452,7 +455,7 @@
     retry:t=>{
       if(busy||input.value.trim())return toast('请先保留或清空草稿');
       delete active().prepare;delete active().revising;
-      CadUI.select('preview');setPrompt(t.text);submit();
+      CadReference.clear();CadUI.select('preview');setPrompt(t.text);submit();
     },
     edit:(t,run=false,changes='')=>{
       if(input.value.trim())return toast('请先保留或清空草稿');

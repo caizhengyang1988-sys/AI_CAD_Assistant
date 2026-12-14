@@ -41,11 +41,6 @@ namespace CadAssistant
             Need(Regex.IsMatch(id, @"^[a-zA-Z][a-zA-Z0-9_]*$") && id != "i" && id != "sin" && id != "cos" && id != "sqrt" && id != "min" && id != "max" && id != "abs", "id 须为英文字母开头的唯一标识，i 保留给阵列。");
             return id;
         }
-        private static void Fields(Map m, string names)
-        {
-            var extra = m.Keys.Except(names.Split(' ')).FirstOrDefault();
-            Need(extra == null, "不支持字段 " + extra + "，请使用规定的参数。");
-        }
         // Stable dependency order. Never invent missing inputs or change their values.
         private static IEnumerable<Map> OrderedParameters(List<Map> todo)
         {
@@ -62,7 +57,7 @@ namespace CadAssistant
         }
         internal static Design ReadDesign(Map m)
         {
-            Fields(m, "title summary assumptions intent skills parameters parts layout");
+            PlanContract.Check(m,true);
             var d = new Design { title = Field(m, "title"), summary = Field(m, "summary", 600), assumptions = Text(m, "assumptions"), intent = Field(m, "intent"), skills = Words(m, "skills") };
             d.layout = Text(m, "layout");
             if (d.layout == "") d.layout = "connected";
@@ -72,7 +67,6 @@ namespace CadAssistant
             var vars = new Dictionary<string, decimal>();
             d.parameters = OrderedParameters(List(m, "parameters", 1, 48).Select(Object).ToList()).Select(x =>
             {
-                Fields(x, "id label source formula value");
                 var a = new Dimension { id = Id(x), label = Field(x, "label"), source = Field(x, "source"), formula = Text(x, "formula") };
                 Need(!vars.ContainsKey(a.id), "重复尺寸 " + a.id);
                 Need(new[] { "user", "estimate", "derived" }.Contains(a.source) && (a.source == "derived") == (a.formula.Length > 0), "参数来源须为 user、estimate 或带 formula 的 derived。");
@@ -80,11 +74,18 @@ namespace CadAssistant
                 Need(Math.Abs(a.value) <= 100000, "参数超出 100 m 范围。");
                 vars.Add(a.id, a.value); return a;
             }).ToArray();
+            if (Get(m,"envelope") != null)
+            {
+                d.envelope = List(m,"envelope",3,3).Select(x => Formula.Eval(x,vars)).ToArray();
+                Need(d.envelope.All(x => x > 0 && x <= 300000), "envelope 需要正的 XYZ 总尺寸。");
+            }
             var done = new HashSet<string>();
             d.parts = List(m, "parts", 1, 48).Select(Object).Select(x =>
             {
-                Fields(x, "id name after joins minBodies");
                 var c = new Component { id = Id(x), name = Field(x, "name"), after = Words(x, "after"), joins = Words(x, "joins") };
+                c.contact = Text(x,"contact");
+                Need(Get(x,"contact") == null || Get(x,"contact") is string,"contact 需为一个前序部件 id。");
+                Need(c.contact == "" || done.Contains(c.contact), c.id + " 的接触对象须是前序部件。");
                 decimal min = x.ContainsKey("minBodies") ? Formula.Eval(Get(x, "minBodies"), vars) : 1;
                 Need(min >= 1 && min <= 128 && (int)min == min, c.name + " 的 minBodies 必须是 1 至 128 的整数。");
                 c.minBodies = (int)min;
@@ -97,7 +98,7 @@ namespace CadAssistant
 
         internal static PartPlan ReadPlan(Design d, Map m, bool preview, bool partial = false)
         {
-            Fields(m, "steps addParts");
+            PlanContract.Check(m,false);
             // Allow an independent reviewer to recover even a part omitted in stage one.
             var extra = List(m, "addParts", 0, 16);
             if (extra.Length > 0)
@@ -109,6 +110,7 @@ namespace CadAssistant
             }
             var vars = d.parameters.ToDictionary(x => x.id, x => x.value);
             var expanded = new List<SolidStep>();
+            var groups = new List<SolidStep[]>();
             var complete = new HashSet<string>();
             var solids = new HashSet<string>();
             var steps = List(m, "steps", 1, 128);
@@ -124,11 +126,13 @@ namespace CadAssistant
                     Need(part.after.All(complete.Contains), "请先构建 " + string.Join(",", part.after));
                     decimal copies = s.ContainsKey("count") ? Formula.Eval(Get(s, "count"), vars) : 1;
                     Need(copies >= 1 && copies <= 48 && (int)copies == copies && expanded.Count + copies <= 128, "单组阵列限 48，展开后最多 128 步。");
+                    var instances = new SolidStep[(int)copies];
                     var group = new HashSet<string>();
                     for (int i = 0; i < copies; i++)
                     {
                         vars["i"] = i;
-                        var f = ReadStep(s, vars, i, (int)copies);
+                        var f = instances[i] = ReadStep(s, vars, i, (int)copies, groups);
+                        f.SourceStep = index;
                         Need(f.op != "cut" || complete.Contains(part.id), "切除前须先创建该部件。");
                         if (f.op != "cut") complete.Add(part.id);
                         complexity += 1 + f.points.Length + f.holes.Length + f.sections.Length * 5;
@@ -138,6 +142,7 @@ namespace CadAssistant
                             "重复创建相同实体，请检查位置、数量及阵列间距。");
                         expanded.Add(f);
                     }
+                    groups.Add(instances);
                     vars.Remove("i");
                 }
                 catch (InvalidOperationException e) { throw new InvalidOperationException("第 " + index + " 步 · " + e.Message); }
@@ -145,7 +150,7 @@ namespace CadAssistant
             Need(partial || d.parts.All(x => complete.Contains(x.id)), "缺少部件 " + string.Join(",", d.parts.Where(x => !complete.Contains(x.id)).Select(x => x.id)));
             return new PartPlan { design = d, steps = expanded.ToArray(), shape = "concept", preview = preview || d.intent == "preview" };
         }
-        private static SolidStep ReadStep(Map m, Dictionary<string, decimal> vars, int i, int copies)
+        private static SolidStep ReadStep(Map m, Dictionary<string, decimal> vars, int i, int copies, List<SolidStep[]> groups)
         {
             var f = new SolidStep { part = Field(m, "part"), op = Field(m, "op"), axis = Text(m, "axis").ToUpperInvariant(), color = Text(m, "color") };
             if (f.axis == "") f.axis = "Z";
@@ -164,18 +169,16 @@ namespace CadAssistant
             }
             Need(position != null && position.Length == 3, "at 要求 [X,Y,Z] 三个世界坐标，实际 " +
                 (position == null ? "缺失或不是数组" : position.Length + " 项") + "，请根据相邻部件补足坐标。");
-            f.at = position.Select(eval).ToArray();
+            f.at = new decimal[3];
             f.size = List(m, "size", 0, 3).Select(eval).ToArray();
             f.points = matrix("points"); f.holes = matrix("holes"); f.sections = matrix("sections");
             f.radius = m.ContainsKey("radius") ? eval(Get(m, "radius")) : 0;
             var a = f.size;
-            Need(a.All(v => v >= .01m && v <= 100000) && f.at.All(v => Math.Abs(v) <= 100000), "尺寸需在 0.01–100000 mm 之间，坐标限 ±100000 mm。");
+            Need(a.All(v => v >= .01m && v <= 100000), "尺寸需在 0.01–100000 mm 之间，坐标限 ±100000 mm。");
             Need(f.points.Concat(f.sections).Concat(f.holes).SelectMany(v => v).All(x => Math.Abs(x) <= 100000), "局部几何尺寸超出范围。");
-            string allowed = "part op axis at color count ";
             switch (f.op)
             {
                 case "box":
-                    Fields(m, allowed + "size holes radius angle");
                     Need(a.Length == 3, "box.size 要求 [X长,Y高,Z深]，实际 " + a.Length + " 项，请补全三向尺寸。");
                     decimal limit = Math.Min(a[f.U], a[f.V]) / 2;
                     Need(f.radius >= 0 && f.radius < limit, "box.radius 实际 " + PartPlan.Fmt(f.radius) +
@@ -184,19 +187,16 @@ namespace CadAssistant
                     break;
                 case "cylinder":
                 case "tube":
-                    Fields(m, allowed + "size");
                     Need(f.op == "cylinder" ? a.Length == 2 : a.Length == 3 && a[0] > a[1], "圆柱为 [直径,长度]，圆管为 [外径,内径,长度]。"); break;
                 case "cut":
-                    Fields(m, allowed + "size points");
                     Need(f.points.Length > 0 ? a.Length == 1 : a.Length == 2, "切除为圆孔 [直径,深度] 或多边形 [深度]。");
                     if (f.points.Length > 0) Polygon(f.points); break;
                 case "profile":
-                    Fields(m, allowed + "size points holes"); Need(a.Length == 1, "轮廓需 [深度]。"); Polygon(f.points); break;
+                    Need(a.Length == 1, "轮廓需 [深度]。"); Polygon(f.points); break;
                 case "revolve":
-                    Fields(m, allowed + "points"); Polygon(f.points);
+                    Polygon(f.points);
                     Need(f.points.All(p => p[0] >= 0), "旋转轮廓半径不能为负。"); break;
                 case "loft":
-                    Fields(m, allowed + "sections");
                     Need(f.sections.Length >= 2 && f.sections.Length <= 12, "放样需要 2 至 12 个截面。");
                     decimal last = decimal.MinValue;
                     foreach (var p in f.sections)
@@ -205,7 +205,6 @@ namespace CadAssistant
                     }
                     break;
                 case "sweep":
-                    Fields(m, allowed + "size points");
                     Need(a.Length == 1 && (f.points.Length == 2 || f.points.Length == 3) && f.points.All(p => p.Length == 2), "圆截面扫描需 [直径] 和两个端点或三点圆弧。");
                     Need(f.points.Length == 2 ? !f.points[0].SequenceEqual(f.points[1]) : Math.Abs(Cross(f.points[0], f.points[1], f.points[2])) > .000001m, "路径退化。"); break;
                 default: throw new InvalidOperationException("不支持的操作 " + f.op + "，请用可用操作分解。");
@@ -224,6 +223,35 @@ namespace CadAssistant
                 foreach (var q in f.holes.TakeWhile(q => q != p))
                     Need(Math.Pow((double)(p[0] - q[0]), 2) + Math.Pow((double)(p[1] - q[1]), 2) > Math.Pow((double)(p[2] + q[2]) / 2, 2), "孔发生重叠。");
             }
+            for (int k = 0; k < 3; k++)
+            {
+                if (!(position[k] is string token) || !token.StartsWith("@",StringComparison.Ordinal))
+                {
+                    f.at[k] = eval(position[k]);
+                    continue;
+                }
+                var match = Regex.Match(token,@"\A@([1-9][0-9]{0,2})([+-]?)\z");
+                Need(match.Success && int.Parse(match.Groups[1].Value) <= groups.Count,
+                    "锚点必须引用之前的步骤，示例 @1+。");
+                var anchors = groups[int.Parse(match.Groups[1].Value)-1];
+                Need(anchors.Length == 1 || anchors.Length == copies,"锚点须为单体或相同数量的阵列。");
+                var parent = anchors[anchors.Length == 1 ? 0 : i];
+                Need(parent.op != "cut" && f.op != "cut","切除不能作为接触锚点或使用锚点。");
+                var sign = match.Groups[2].Value;
+                if (sign == "") f.at[k] = parent.at[k];
+                else
+                {
+                    decimal Half(SolidStep body)
+                    {
+                        if (body.op == "box") return body.size[k]/2;
+                        Need((body.op == "cylinder" || body.op == "tube") && body.N == k,
+                            "贴面锚点仅用于未旋转 box 或沿本轴的 cylinder、tube 端面，其他情况请给显式坐标。");
+                        return body.Depth/2;
+                    }
+                    f.at[k] = parent.at[k] + (sign == "+" ? 1 : -1) * (Half(parent) + Half(f));
+                }
+            }
+            Need(f.at.All(v => Math.Abs(v) <= 100000),"坐标限 ±100000 mm。");
             return f;
         }
         // Lower a rotated rectangular sketch into the existing profile primitive.

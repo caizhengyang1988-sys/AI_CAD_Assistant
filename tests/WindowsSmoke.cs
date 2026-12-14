@@ -193,6 +193,8 @@ internal sealed class ChatFixture : IDisposable
             if (!headers.StartsWith("POST " + route + " ") || headers.IndexOf(header + token, StringComparison.OrdinalIgnoreCase) < 0 ||
                 body.Contains(token) || body.Contains("sldprt"))
                 throw new Exception("Request path, authentication or text-only check failed.");
+            if (body.Contains("plan.validate") && body.Contains("tools/list") && body.Contains("image_url"))
+                throw new Exception("Reference leaked into feature planning.");
             foreach (var part in required)
                 if (!body.Contains(part)) throw new Exception("Missing fixture field: " + part);
             byte[] payload = Encoding.UTF8.GetBytes(answer);
@@ -239,9 +241,17 @@ internal sealed class ChatFixture : IDisposable
         Func<object,string> reply = obj => serializer.Serialize(new {choices=new[]{new {message=new{reasoning_content="display-only-fixture",content=serializer.Serialize(obj)}}}});
         var version = AssemblyName.GetAssemblyName("AI_CAD_Assistant.exe").Version.ToString(3);
         await Until("byId('app-version').textContent==='v" + version + "'", "Wrong title bar version.");
+        // Give the real WebView a synthetic local PNG. No file paths or public services.
+        await web.ExecuteScriptAsync("byId('cad-example').click();byId('reference').click();" +
+            "(()=>{const canvas=document.createElement('canvas');canvas.width=800;canvas.height=400;" +
+            "canvas.getContext('2d').fillRect(10,10,200,80);canvas.toBlob(blob=>{" +
+            "const dt=new DataTransfer();dt.items.add(new File([blob],'ref.png',{type:'image/png'}));" +
+            "const file=byId('reference-file');file.files=dt.files;file.dispatchEvent(new Event('change'));});})()");
+        await Until("!byId('reference-use').disabled && byId('reference-preview').naturalWidth===640", "Reference thumbnail unavailable");
         // Time actual requests against the loopback server, including both recovery paths.
-        await Round("byId('cad-example').click();byId('send').click()","true",
-            "{}",json,"503 Service Unavailable",chat,bearer,"SOLIDWORKS");
+        await Round("byId('reference-use').click();byId('send').click()","true",
+            "{}",json,"503 Service Unavailable",chat,bearer,"SOLIDWORKS","tools/list","image_url","data:image/png;base64,iVBOR");
+        Console.WriteLine("PASS reference thumbnail in first design request, MCP contract present");
         measureRetry = true;
         await Round("void 0","true","{}",json,"429 Too Many Requests",chat,bearer,"SOLIDWORKS");
         for (int i = 0; i < 10; i++)

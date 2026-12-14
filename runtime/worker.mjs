@@ -27,7 +27,7 @@ const rules='你是 SOLIDWORKS 概念建模设计师。仅在新建未保存的�
 const brief=`
 第一阶段，为用户描述的任意产品设计可辨识的可编辑概念模型。返回如下结构（不含示例占位值）
 {"title":"产品名","summary":"设计目标与结构","assumptions":"估算依据和简化范围","intent":"build","skills":["选用的专业技能名"],"parameters":[{"id":"W","label":"宽度","source":"estimate","value":100},{"id":"half","label":"半宽","source":"derived","formula":"W/2"}],"parts":[{"id":"base","name":"底板","after":[],"joins":[]}]}
-设计前独立列出物品的辨识性构件、数量和必需的连接结构，装配关系应由相接的几何落实。区分桌面展示模型与全尺寸实物，给出合理比例。重复件可在部件上用 minBodies（整数）声明最少实体数，包含镜像两侧。默认是连通物体。仅当用户明确要求摆开、分立或爆炸展示时，可在顶层加 "layout":"separate"。明确要求只看方案或代码时 intent=preview。关键矛盾才返回 {"intent":"clarify","question":"问题"}。不要仅因没有尺寸而追问。参数 source=user 仅表示用户明确给出的值，estimate 表示估算，derived 必须有公式，只引用前项。id 为英文标识符，保留 i。parts 为有序部件分组，after 是前置部件 id 列表，joins 列出允许实体相交的前置部件 id 或同组自身 id，不可笼统允许所有穿插。所有分组都须能用拉伸、圆管、多边形轮廓、放样、旋转、切除或圆截面扫描实现。普通复杂产品建议 4–15 组，简单件可一组。skills 从下列目录选择最多 6 项。\n`;
+先建立统一尺度和坐标基准，按用户给出的关键尺寸定标，其他尺寸按比例推导。简要在 summary 说明主轮廓、基准、支撑路径，在 assumptions 说明估算依据，避免虚构测量。优先给出顶层 envelope=[X长,Y高,Z深] 表示设计的正实体总包围尺寸，三项使用参数或毫米；不确定可省略。连通产品从主体向外按直接接触顺序列部件，除主体外优先在部件上写 contact 指向一个应直接接触的前序部件 id，同时在 after 中列出该前序部件。设计前独立列出物品的辨识性构件、数量和必需的连接结构，装配关系应由相接的几何落实。区分桌面展示模型与全尺寸实物，给出合理比例。重复件可在部件上用 minBodies（整数）声明最少实体数，包含镜像两侧。默认是连通物体。仅当用户明确要求摆开、分立或爆炸展示时，可在顶层加 "layout":"separate"。明确要求只看方案或代码时 intent=preview。关键矛盾才返回 {"intent":"clarify","question":"问题"}。不要仅因没有尺寸而追问。参数 source=user 仅表示用户明确给出的值，estimate 表示估算，derived 必须有公式，只引用前项。id 为英文标识符，保留 i。parts 为有序部件分组，after 是前置部件 id 列表，joins 列出允许实体相交的前置部件 id 或同组自身 id，不可笼统允许所有穿插。所有分组都须能用拉伸、圆管、多边形轮廓、放样、旋转、切除或圆截面扫描实现。普通复杂产品建议 4–15 组，简单件可一组。skills 从下列目录选择最多 6 项。\n`;
 const geometry=`
 第二阶段，遵从设计和用户指定尺寸，返回 {"steps":[...]}。每个部件必须至少对应一个正实体，先完成前置部件，再按计划构造下一组。如果遗漏部件，允许在 steps 同级用 addParts 数组按第一阶段结构补充，例如 {"addParts":[{"id":"link","name":"支撑","after":[],"joins":[]}],"steps":[...]}。新组一并出现在 steps 中。已在设计中存在的 id 禁止再放入 addParts，通常无需该字段。其他字段或脚本不允许。每步通用字段
 {"part":"部件id","op":"操作名","at":[X,Y,Z],"axis":"Z","size":[...],"color":"#497AC2","count":1}
@@ -38,7 +38,7 @@ revolve: 无 size，points=[[半径,沿轴位置],...] 是相对 at 的闭合轴
 loft: 无 size，sections=[[轴向偏移,u,v,直径],...] 或 [[轴向偏移,u,v,宽,高],...]，同类截面沿法向递增，至少两个。
 sweep: size=[实心管直径]，points=[[u,v],...] 两点为直线路径，三点为起点、中间弧上一点、终点。
 cut: 圆形 size=[直径,深度] 或多边形 size=[深度] 和 points。只在本部件正实体之后切除，不能分割或消除已有实体。优先用 holes。
-逐个对照三轴坐标和支撑关系。主结构完整，左右件成对。每一末端都必须有物理连接，不能仅声明 joins。先规划相接面坐标，再反算中心=接触面±半尺寸，点列是相对 at 的偏移，切勿加两次平移。随机改变产品名称或颜色不能修复断开。若有复核反馈，按 F 编号（从1开始，count 展开后计数）核对，优先局部调整位置和连接结构，返回包含全部正确构件的完整方案。不要虚构支持的操作。将镜像、轮辐、阵列等展开为上述基本操作及公式，其他造型通过组合近似。\n已核对设计\n`;
+先沿设计中的 contact 逐条安排接触，按同一基准从支撑到末端搭建。优先用贴面锚点避免猜中心。at 的任一分量可用字符串 "@1" 复用原第1步同轴中心，"@1+" 贴该步正面，"@1-" 贴负面，数字是未展开阵列的前序步骤号。比如在第1步顶上堆放矩形，at=["@1","@1+","@1"]，宿主按两者半尺寸计算实际 Y。贴面仅用于未旋转 box 或沿该方向的圆柱、圆管端面；同数量阵列逐项对齐，单体可作多件锚点，切除禁用。其余结构按明确坐标或公式定位。提交前逐项核对允许字段、全部实例的支撑是否能连回主体、包围尺寸是否符合 envelope；缺连接时先补齐支架再输出。主结构完整，左右件成对。每一末端都必须有物理连接，不能仅声明 joins。先规划相接面坐标，再反算中心=接触面±半尺寸，点列是相对 at 的偏移，切勿加两次平移。随机改变产品名称或颜色不能修复断开。若有复核反馈，按 F 编号（从1开始，count 展开后计数）核对，优先局部调整位置和连接结构，除非指定 replaceStep 或分部件模式，返回包含全部正确构件的完整方案。不要虚构支持的操作。将镜像、轮辐、阵列等展开为上述基本操作及公式，其他造型通过组合近似。\n已核对设计\n`;
 const query='\n需要查询时可单独回复 {"tool":"kb.lookup","query":"loft"}（可查操作名、units、inspection）或 {"tool":"geometry.calculate","query":"sin(30)*100"}，已有结果时不得重复查询。';
 let pending,counter=0,started=false;
 function rpc(action,data={}) {
@@ -92,6 +92,11 @@ class CadAdapter extends LlmAdapter {
       yield {type:'finish',reason:{kind:'stop'}};return;
     }
     if(state.stage==='valid')return yield* call('cad_submit',{receipt:state.receipt});
+    if(state.stage==='redesign'){
+      this.design=null;
+      this.feedback='\n重新评估初始设计。保留用户要求、source=user 的尺寸 id 与值、部件功能及原 layout。核对估算单位、外形比例、承托件和支撑顺序，不得通过省略要求消除冲突。只返回新的第一阶段设计。\n'+state.reason+'\n原设计数据\n'+JSON.stringify(state.design);
+      return yield* call('load_skills',{names:'requirement-analysis,product-decomposition,dimension-estimation'});
+    }
     if(state.stage==='design'){
       this.design=state.design;this.feedback='';
       const names=['parametric-design','solidworks-solid','solidworks-sketch','solidworks-multibody','solidworks-verification','task-recovery',...state.design.skills];
@@ -106,7 +111,11 @@ class CadAdapter extends LlmAdapter {
     const directory=(await this.ctx.skills.list()).map(x=>x.name+' '+x.description).join('，');
     const instruction=messages.find(m=>m.role==='system').content[0].text+'\n'+this.notes+
       (this.design?geometry+JSON.stringify(this.design):brief+directory)+query+this.feedback;
-    this.last=(await rpc('infer',{instruction})).candidate;
+    const reply=await rpc('infer',{instruction});
+    // A transport failure with a prior verified draft ends planning without
+    // sending an empty candidate back to the host for another review.
+    if(reply.stage==='valid')return yield* call('cad_submit',{receipt:reply.receipt});
+    this.last=reply.candidate;
     return yield* call('cad_mcp');
   }
 }
