@@ -79,9 +79,9 @@ namespace CadAssistant
                 points=new[]{new[]{0m,0m},new[]{8m,0m},new[]{0m,8m}}}};
             Check(SpatialAudit.Check(c).Islands==2,"overlapping AABBs with separated polygon");
             var profile=new Profile{endpoint="https://api.deepseek.com",options=ModelOptions.Defaults("ds-flash"),key="fixture-key"};
-            Check(PreviewReview.Mode(profile)=="image","Flash vision");
+            Check(profile.options.modelId=="deepseek-flash" && PreviewReview.Mode(profile)=="image","Flash vision");
             profile.options=ModelOptions.Defaults("ds-pro");
-            Check(PreviewReview.Mode(profile)=="text","Pro text fallback");
+            Check(profile.options.modelId=="deepseek-v4-pro" && PreviewReview.Mode(profile)=="text","Pro text fallback");
             profile.options=ModelOptions.Defaults("ds-flash");
             foreach(var kind in new[]{"chat","responses","anthropic","gemini"}){
                 profile.options.protocol=kind;

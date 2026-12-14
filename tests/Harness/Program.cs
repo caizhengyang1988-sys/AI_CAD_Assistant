@@ -201,7 +201,7 @@ namespace CadAssistant
             Directory.CreateDirectory(root);
             try
             {
-                await RetryTests.RunAll();Basics(root);MultiBody();await Planner(root);await ReviewTests.RunAll(root);await RecoveryTests.RunAll();await Flow(root);
+                await McpTests.RunAll();await RetryTests.RunAll();Basics(root);MultiBody();await Planner(root);await ReviewTests.RunAll(root);await RecoveryTests.RunAll();await Flow(root);
                 if(args.Length==2 && args[0]=="--fixtures") {
                     Directory.CreateDirectory(args[1]);
                     foreach(string f in Directory.GetFiles(root).Select(Path.GetFileName).Where(f=>f.EndsWith(".swb")||f.EndsWith("-check.json")||f=="ui.json"))

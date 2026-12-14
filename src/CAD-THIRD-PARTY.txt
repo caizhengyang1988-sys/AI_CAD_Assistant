@@ -28,10 +28,10 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 
-Earcut 3.0.2 (https://github.com/mapbox/earcut)
+Earcut 3.2.4 (https://github.com/mapbox/earcut)
 ISC License
 
-Copyright (c) 2024, Mapbox
+Copyright (c) 2026, Mapbox
 
 Permission to use, copy, modify, and/or distribute this software for any purpose
 with or without fee is hereby granted, provided that the above copyright notice

@@ -1,6 +1,6 @@
 # AI 建模助手 · AI_CAD_Assistant
 
-**Windows x64 · v0.9.2 · 最新结果与实时几何示意**
+**Windows x64 · v0.10.0 · DeepSeek Harness 0.3.0-rc.1 与本机 CAD MCP**
 
 [下载 Windows 运行包](https://github.com/caizhengyang1988-sys/AI_CAD_Assistant/raw/refs/heads/main/dist/AI_CAD_Assistant-win-x64.zip) · [使用与验收指南](docs/Harness-Guide.md) · [SOLIDWORKS 连接说明](docs/SOLIDWORKS-Guide.pdf) · [校验值](dist/SHA256SUMS) · [源码](src/) · [自动化测试](tests/)
 
@@ -13,9 +13,20 @@
 
 上图由自动化测试数据生成。产品名称不决定脚本，示例只提供提示词。九份模拟模型响应放在 tests/Plans，仅用于开发测试，不随程序分发。实际造型和规划质量取决于大模型与几何操作的适用范围。
 
-## 0.9.2 更新说明
+## 0.10.0 更新说明
 
-完全退出旧版，将整个 ZIP 解压到新目录，启动该目录下的 AI_CAD_Assistant.exe。核对左上角版本为 **v0.9.2**。旧目录和旧快捷方式仍会打开原来的版本。模型配置和任务记录沿用当前 Windows 账户的数据。
+完全退出旧版，将整个 ZIP 解压到新目录，启动该目录下的 AI_CAD_Assistant.exe。核对左上角版本为 **v0.10.0**。旧目录和旧快捷方式仍会打开原来的版本。模型配置和任务记录沿用当前 Windows 账户的数据。
+
+本版集成 [DeepSeek Harness dsh-v0.3.0-rc.1](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.3.0-rc.1)。启动建模后，可在 **思考与执行详情** 中核对 DSH 与 MCP 协议版本。官方 API 继续用 `deepseek-flash` 调用 V4.1-Flash-1214，支持几何四视图复核。Pro 保留 `deepseek-v4-pro`，自动使用文本复核。具体模型映射取决于[服务商当前部署](https://api-docs.deepseek.com/zh-cn/quick_start/pricing/)。
+
+| 组件 | v0.10.0 变更 |
+| --- | --- |
+| 内嵌 DSH | 0.2.2-rc.5 → 0.3.0-rc.1。改用 session-store、session-data 和 tool-registry-native，每个任务独占内存会话，工具串行执行。15 项 CAD 技能由本项目维护 |
+| 本机 CAD MCP | 默认协议从 2025-06-18 更新到 [2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning)，使用 `server/discover` 与逐请求元数据。旧客户端仍可通过 `initialize` 协商 2024-11-05 至 2025-11-25 四个版本 |
+| 运行时依赖 | Cordis 4.2.0、Timer 1.3.0、Cosmokit 1.10.0、Schemastery 3.20.0。通过 npm overrides 将 DSH 固定的 Zod 4.6.6 更新到 4.6.7，升级 DSH 时应重新检查该项 |
+| 界面与构建 | WebView2 SDK 1.0.4402.50、Marked 18.4.1、Earcut 3.2.4、esbuild 0.28.2。WebView2 Evergreen Runtime 由 Windows 单独维护 |
+
+### 建模过程与重试
 
 建模时，**最新结果** 会显示最近完成的步骤、部件或校验问题。遇到重试、计时和新请求，这条结果会留在原位。通过校验的局部特征、分组或完整方案可立即拖动旋转。当前示意仅供观察，完整方案仍须通过原有校验和权限检查。
 
@@ -58,7 +69,7 @@
 
 ## 从需求到新零件
 
-[DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 0.2.2-rc.5 的核心模块、技能注册表与 CAD 适配器已嵌入 EXE。每次规划在独立的 WebView2 Worker 中运行。Windows 端无需安装 Node.js、Python、npm 或 DSH CLI。
+[DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 0.3.0-rc.1 的核心模块、技能注册表与 CAD 适配器已嵌入 EXE。每次规划在独立的 WebView2 Worker 中运行。Windows 端无需安装 Node.js、Python、npm 或 DSH CLI。
 
 | 环节 | 处理方式 | 可检查的结果 |
 | --- | --- | --- |
@@ -269,6 +280,7 @@ End Sub
 | `src/Harness/DshSession.cs`、`src/DSH-NOTICES.txt` | 桌面端协议、超时与步骤校验，运行时清单及许可 |
 | `src/Harness/PartPlan.cs`、`PlanValidator.cs` | 设计与特征数据结构、部件依赖、轮廓、阵列和尺寸校验 |
 | `src/Harness/PartScript.cs` | 旧任务兼容、脚本摘要、临时文件保护与步骤索引 |
+| `tests/Harness/McpTests.cs` | MCP 能力发现、版本协商、工具边界及标准输入输出测试 |
 | `src/Harness/CadKnowledge.cs` | 本地接口资料、几何知识和只读 MCP 标准输入输出服务 |
 | `src/Harness/CadTasks.cs`、`TaskLedger.cs` | 编排、授权、互斥、SQLite 派发记录及异常恢复 |
 | `src/Harness/PartBridge.cs`、`PartInspection.cs` | COM 现场指纹、单次派发、特征与解析几何回读 |
@@ -307,7 +319,7 @@ End Sub
 | `src/UI/chat.js` | 上下文筛选、流式事件和取消操作 |
 | `src/UI/render.js` | 附件、对话、搜索来源与消息操作按钮 |
 | `src/UI/markdown.js` | 按词法单元构造回复内容，保留流式表格与代码块的滚动位置 |
-| `src/UI/marked.umd.js`、`src/Marked-LICENSE.md` | 内置 [Marked](https://github.com/markedjs/marked) 17.0.5 和随包分发的许可文件 |
+| `src/UI/marked.umd.js`、`src/Marked-LICENSE.md` | 内置 [Marked](https://github.com/markedjs/marked) 18.4.1 和随包分发的许可文件 |
 | `src/UI/settings.js` | Windows 配置消息、连接状态、脚本选择与连接后继续、宏配置及宿主请求与响应 |
 | `src/UI/store.js` | 本地会话、草稿、恢复和删除逻辑 |
 | `src/UI/brand.svg`、`part.svg` | 助手及 SOLIDWORKS 附件的矢量图标 |
@@ -323,7 +335,7 @@ End Sub
 
 ## 开发与验证
 
-构建使用 .NET 10 SDK 和仓库内预构建的运行时。运行开发测试另需 Node.js 22 或 24（推荐 24）。在仓库根目录运行以下命令。首次构建需要从 NuGet 下载依赖，开发时也可用 Visual Studio 打开项目文件。
+构建使用 .NET 10 SDK 和仓库内预构建的运行时。建议使用 Node.js 24.22.3 或更高的 24.x 运行开发测试。在仓库根目录运行以下命令。首次构建需要从 NuGet 下载依赖，开发时也可用 Visual Studio 打开项目文件。
 
 ```powershell
 .\build.cmd
@@ -353,7 +365,7 @@ python tests/check_scripts.py
 
 ### 重建或检查 DSH
 
-只在修改 DSH 或其适配器时需要重建。提交时一并更新生成的脚本和许可文件。只检查当前产物是否与源码一致时，可跳过 `node build.mjs`，直接运行带 `--check` 的命令。
+修改 DSH、适配器、Marked 或 Earcut 后需要重建。提交时一并更新生成的脚本和许可文件。只检查当前产物是否与源码一致时，可跳过 `node build.mjs`，直接运行带 `--check` 的命令。
 
 ```powershell
 cd runtime
@@ -364,4 +376,4 @@ node test.mjs
 cd ..
 ```
 
-可选外部 CLI 握手测试需要 Node.js 24.9+，在隔离开发目录安装固定版 @deepseek-ai/dsh@0.2.2-rc.5 后执行 `node tests/dsh-probe.mjs <该包的绝对目录>`。探针仅发 initialize 和 shutdown，不运行用户任务。测试与运行包相互独立。真实 SOLIDWORKS 的成形成功率需单独测量。
+可选外部 CLI 握手测试需要 Node.js `^24.22.3 || >=26.13.1`，在隔离开发目录安装固定版 @deepseek-ai/dsh@0.3.0-rc.1 后执行 `node tests/dsh-probe.mjs <该包的绝对目录>`。探针仅发 initialize 和 shutdown，不运行用户任务。测试与运行包相互独立。真实 SOLIDWORKS 的成形成功率需单独测量。

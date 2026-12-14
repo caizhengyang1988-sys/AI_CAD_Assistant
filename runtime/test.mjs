@@ -6,6 +6,11 @@ const window={};
 runInNewContext(readFileSync(new URL('../src/UI/dsh-runtime.js',import.meta.url),'utf8'),{window});
 const {worker,sha,version}=window.CadDshBundle;
 assert.equal(createHash('sha256').update(worker).digest('hex'),sha);
+const deps=JSON.parse(readFileSync(new URL('package.json',import.meta.url),'utf8')).dependencies;
+assert.equal(version,deps['@deepseek-ai/dsh-agent-loop']);
+for(const [name,pin] of Object.entries(deps)){
+  if(name.startsWith('@deepseek-ai/dsh-'))assert.equal(pin,version,name);
+}
 const seen=[],prompts=[];
 await new Promise((resolve,reject)=>{
   const timer=setTimeout(()=>reject(Error('Timeout '+seen)),7000);
@@ -20,7 +25,7 @@ await new Promise((resolve,reject)=>{
         {stage:'revise',reason:'bad section'},{stage:'valid',receipt:'ok'}][prompts.length];
       else if(action==='skills'){assert.ok(m.skills.includes('form-design'));result={ok:true};}
       else if(action==='submit'){assert.equal(m.receipt,'ok');result={accepted:true};}
-      else if(action==='done'){clearTimeout(timer);resolve();return;}
+      else if(action==='done'){assert.equal(m.version,version);clearTimeout(timer);resolve();return;}
       else throw Error('Unexpected action '+action+' '+seen);
       queueMicrotask(()=>self.onmessage({data:{action:'result',seq,result}}));
     }catch(e){clearTimeout(timer);reject(e);}
@@ -29,6 +34,7 @@ await new Promise((resolve,reject)=>{
     setTimeout,clearTimeout,queueMicrotask,performance,TextEncoder,TextDecoder,URL,atob,btoa});
   self.onmessage({data:{action:'start',id:crypto.randomUUID(),model:'test',text:'lamp'}});
 });
+assert.deepEqual(seen,['infer','review','infer','review','skills','infer','review','infer','review','submit','done']);
 assert.ok(prompts[0].includes('SOLIDWORKS')&&prompts[1].includes('calc=10'));
 assert.ok(prompts[2].includes('lamp')&&prompts[2].includes('配色'));
 assert.ok(prompts[3].includes('bad section')&&prompts[3].includes('model answer'));

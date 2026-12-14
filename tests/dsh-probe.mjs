@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 const root=resolve(process.argv[2]);
 const meta=JSON.parse(readFileSync(join(root,'package.json'),'utf8'));
 assert.equal(meta.name,'@deepseek-ai/dsh');
-assert.equal(meta.version,'0.2.2-rc.5');
+assert.equal(meta.version,'0.3.0-rc.1');
 const cwd=mkdtempSync(join(tmpdir(),'cad-dsh-'));
 try {
   for(const profile of ['sdk','sdk-minimal']){

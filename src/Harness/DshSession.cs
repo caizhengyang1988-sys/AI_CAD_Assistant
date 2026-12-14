@@ -9,7 +9,7 @@ namespace CadAssistant
 {
     internal sealed class DshSession
     {
-        internal const string Version = "0.2.2-rc.5";
+        internal const string Version = "0.3.0-rc.1";
         private sealed class Request
         {
             public string kind { get; set; }
@@ -88,7 +88,7 @@ namespace CadAssistant
             status("本地等待结束 · " + elapsed.ElapsedMilliseconds + " ms");
         }
         private string[] restore;
-        internal string Phase { get; private set; } = "启动与 MCP 握手";
+        internal string Phase { get; private set; } = "启动与 MCP 能力发现";
         private string Heading => designJson == null ? "需求分解" : "特征规划";
         private async Task<string> Capture(PartPlan p)
         {
@@ -152,7 +152,7 @@ namespace CadAssistant
             original = text + (feedback ?? "");
             restore = prior?.ReviewInputs();
             preview = prior != null || onlyPreview || PartPlan.PreviewOnly(text);
-            status("正在启动 DeepSeek Harness " + Version + " 与 CAD MCP");
+            status("正在启动 DeepSeek Harness " + Version + " 与 CAD MCP " + CadMcp.Protocol);
             using (mcp = new McpClient(cancel))
             {
                 await mcp.Open();

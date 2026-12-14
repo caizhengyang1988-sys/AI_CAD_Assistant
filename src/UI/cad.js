@@ -268,7 +268,7 @@ window.CadUI = (() => {
         for(const line of turn.trace)details.append(node('p','',line));
         error.append(details);
       }
-      error.append(button('复制诊断信息',()=>events.copy(['AI 建模助手 0.9.2',turn.error,...(turn.trace||[])].join('\n')),'text-action'));
+      error.append(button('复制诊断信息',()=>events.copy(['AI 建模助手 0.10.0',turn.error,...(turn.trace||[])].join('\n')),'text-action'));
       reply.append(error);
       if(!turn.job && /HTTP|超时|服务|API|配置|Token/.test(turn.error))
         reply.append(button('检查模型配置',events.configure,'action job-action'));

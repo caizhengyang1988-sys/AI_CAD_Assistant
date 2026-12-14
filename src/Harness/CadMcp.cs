@@ -15,6 +15,18 @@ namespace CadAssistant
     // desktop authority owns credentials, CAD and authorization for writes.
     internal static class CadMcp
     {
+        internal const string Protocol = "2026-07-28";
+        internal const string VersionKey = "io.modelcontextprotocol/protocolVersion";
+        internal const string CapabilitiesKey = "io.modelcontextprotocol/clientCapabilities";
+        internal static readonly string Version = typeof(CadMcp).Assembly.GetName().Version.ToString(3);
+        internal static readonly string[] Legacy = { "2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05" };
+        internal static readonly string[] Supported = new[] { Protocol }.Concat(Legacy).ToArray();
+        internal static Map RequestMeta() => new Map {
+            { VersionKey, Protocol },
+            { CapabilitiesKey, new Map() },
+            { "io.modelcontextprotocol/clientInfo", new { name = "cad-desktop", version = Version } }
+        };
+
         internal static readonly Dictionary<string, string> Names = new Dictionary<string, string>{
             {"kb.lookup","查询 SOLIDWORKS 建模与 API 知识条目"},
             {"geometry.calculate","计算毫米表达式，支持四则运算及角度制 sin/cos、sqrt"},
@@ -22,11 +34,21 @@ namespace CadAssistant
             {"plan.validate","解析建模计划，检查轮廓、阵列、几何及脚本可生成性"},
             {"script.preview","从已验证计划生成 SWBasic 文本（不会执行）"}
         };
+        private static string[] Fields(string tool) =>
+            tool == "kb.lookup" ? new[] { "key" } : tool == "geometry.calculate" ? new[] { "expression" } :
+            tool == "design.review" ? new[] { "design" } : new[] { "design", "geometry" };
+
+        internal static bool ValidArguments(string tool, Map input)
+        {
+            if (input == null || !Names.ContainsKey(tool)) return false;
+            var required = Fields(tool);
+            return input.Count == required.Length && required.All(k => ChatProtocol.Get(input, k) is string);
+        }
+
         internal static object[] Tools() => Names.Select(item =>
         {
             var fields = new Map();
-            string[] required = item.Key == "kb.lookup" ? new[] { "key" } : item.Key == "geometry.calculate" ? new[] { "expression" } :
-                item.Key == "design.review" ? new[] { "design" } : new[] { "design", "geometry" };
+            string[] required = Fields(item.Key);
             foreach (var field in required)
                 fields[field] = field == "key" ? (object)new { type = "string", @enum = CadKnowledge.Keys } : new { type = "string", description = "JSON 文本或表达式" };
             return (object)new
@@ -77,39 +99,60 @@ namespace CadAssistant
                 StandardOutputEncoding = utf8
             });
             input = new StreamWriter(child.StandardInput.BaseStream, utf8) { AutoFlush = true };
-            await Request("initialize", new { protocolVersion = "2025-06-18", capabilities = new { }, clientInfo = new { name = "cad-desktop", version = "0.9.2" } });
-            input.WriteLine(json.Serialize(new { jsonrpc = "2.0", method = "notifications/initialized" }));
-            var list = await Request("tools/list", new { });
-            var entries = ChatProtocol.Items(ChatProtocol.Get(list, "tools")).Select(x => ChatProtocol.Text(x, "name"));
-            if (!CadMcp.Names.Keys.All(entries.Contains)) throw new InvalidOperationException("MCP 工具注册不完整。");
+            // This client launches its own executable, so both ends must support the pinned protocol.
+            var discovery = await Request("server/discover", new Map());
+            if (!ChatProtocol.Items(ChatProtocol.Get(discovery, "supportedVersions")).Contains(CadMcp.Protocol) ||
+                !(ChatProtocol.Get(ChatProtocol.Get(discovery, "capabilities"), "tools") is Map))
+                throw new InvalidOperationException("内置 MCP 协议或工具能力不匹配。请完整解压新版程序。");
+            var list = await Request("tools/list", new Map());
+            var entries = ChatProtocol.Items(ChatProtocol.Get(list, "tools")).Select(x => ChatProtocol.Text(x, "name")).ToArray();
+            if (entries.Length != CadMcp.Names.Count || !CadMcp.Names.Keys.All(entries.Contains))
+                throw new InvalidOperationException("MCP 工具清单与预期不符。");
         }
-        private async Task<Map> Request(string method, object args)
+        private async Task<Map> Request(string method, Map args)
         {
             token.ThrowIfCancellationRequested();
             int id = ++next;
+            args["_meta"] = CadMcp.RequestMeta();
             var line = json.Serialize(new { jsonrpc = "2.0", id, method, @params = args });
+            var write = Task.Run(() => input.WriteLineAsync(line));
             var task = Task.Run(async () =>
             {
-                await input.WriteLineAsync(line);
+                await write;
                 return await child.StandardOutput.ReadLineAsync();
             });
-            if (await Task.WhenAny(task, Task.Delay(12000, token)) != task) throw new InvalidOperationException("MCP 工具响应超时。");
+            if (await Task.WhenAny(task, Task.Delay(12000, token)) != task)
+            {
+                // Only send a cancellation after the full request reached the pipe.
+                // A stalled writer is interrupted by disposing this per-task process.
+                if (write.Status == TaskStatus.RanToCompletion)
+                {
+                    var cancelled = new { jsonrpc = "2.0", method = "notifications/cancelled", @params = new { requestId = id } };
+                    try { input.WriteLine(json.Serialize(cancelled)); }
+                    catch (Exception e) when (e is IOException || e is InvalidOperationException) { }
+                }
+                token.ThrowIfCancellationRequested();
+                throw new InvalidOperationException("MCP 工具响应超时。");
+            }
             var raw = await task;
             var packet = raw == null ? null : json.DeserializeObject(raw) as Map;
-            if (packet == null || Convert.ToInt32(ChatProtocol.Get(packet, "id")) != id || !(ChatProtocol.Get(packet, "result") is Map result))
+            if (ChatProtocol.Text(packet, "jsonrpc") != "2.0" || Convert.ToInt32(ChatProtocol.Get(packet, "id")) != id ||
+                !(ChatProtocol.Get(packet, "result") is Map result) || ChatProtocol.Text(result, "resultType") != "complete")
                 throw new InvalidOperationException("MCP 服务响应异常。");
             return result;
         }
         internal async Task<string> Call(string name, object args)
         {
-            var r = await Request("tools/call", new { name, arguments = args });
+            var r = await Request("tools/call", new Map { { "name", name }, { "arguments", args } });
             var text = ChatProtocol.Text(ChatProtocol.Items(ChatProtocol.Get(r, "content")).FirstOrDefault(), "text");
             if (Convert.ToBoolean(ChatProtocol.Get(r, "isError"))) throw new PlanIssue(text);
             return text;
         }
         public void Dispose()
         {
-            try { input?.Close(); if (child != null && !child.WaitForExit(250)) child.Kill(); }
+            try { input?.Close(); }
+            catch (Exception e) when (e is IOException || e is InvalidOperationException) { }
+            try { if (child != null && !child.WaitForExit(250)) child.Kill(); }
             catch (Exception e) when (e is IOException || e is InvalidOperationException || e is System.ComponentModel.Win32Exception) { }
             child?.Dispose();
         }

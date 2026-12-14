@@ -36,40 +36,64 @@ namespace CadAssistant
         internal static string[] Keys => Rules.Keys.ToArray();
         internal static string[] Sources(string shape) => new[] { "NewDocument", shape == "cylinder" ? "CreateCircleByRadius" : "CreateCornerRectangle", "FeatureExtrusion3", "RunMacro2" };
 
-        internal static object Answer(Map message)
+        // A legacy connection opts in with initialize. Modern requests carry
+        // their own metadata, including when the first request is tools/call.
+        internal static object Answer(Map message, bool legacy = false)
         {
             var id = ChatProtocol.Get(message, "id");
-            var method = ChatProtocol.Text(message, "method");
             if (id == null) return null;
-            object result;
+            string method = ChatProtocol.Text(message, "method");
+            var args = ChatProtocol.Get(message, "params") as Map;
+            var meta = ChatProtocol.Get(args, "_meta") as Map;
+            var server = new { name = "cad-tools", version = CadMcp.Version };
+            var capabilities = new { tools = new { listChanged = false } };
+            if (method == "initialize")
+            {
+                string version = ChatProtocol.Text(args, "protocolVersion");
+                return new { jsonrpc = "2.0", id, result = new {
+                    protocolVersion = CadMcp.Legacy.Contains(version) ? version : CadMcp.Legacy[0],
+                    capabilities, serverInfo = server
+                } };
+            }
+
+            var result = new Map();
+            if (!legacy || method == "server/discover" || (meta != null && meta.ContainsKey(CadMcp.VersionKey)))
+            {
+                string version = ChatProtocol.Text(meta, CadMcp.VersionKey);
+                if (version.Length == 0 || !(ChatProtocol.Get(meta, CadMcp.CapabilitiesKey) is Map))
+                    return new { jsonrpc = "2.0", id, error = new { code = -32602, message = "Missing or invalid MCP metadata" } };
+                if (version != CadMcp.Protocol)
+                    return new { jsonrpc = "2.0", id, error = new { code = -32022, message = "Unsupported protocol version",
+                        data = new { requested = version, supported = CadMcp.Supported } } };
+                result["resultType"] = "complete";
+                result["_meta"] = new Map { { "io.modelcontextprotocol/serverInfo", server } };
+            }
             switch (method)
             {
-                case "initialize":
-                    string version = ChatProtocol.Text(ChatProtocol.Get(message, "params"), "protocolVersion");
-                    result = new
-                    {
-                        protocolVersion = new[] { "2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25" }.Contains(version) ? version : "2025-06-18",
-                        capabilities = new { tools = new { listChanged = false } },
-                        serverInfo = new { name = "cad-tools", version = "0.9.2" }
-                    };
+                case "server/discover":
+                    result["supportedVersions"] = CadMcp.Supported;
+                    result["capabilities"] = capabilities;
                     break;
-                case "ping": result = new { }; break;
-                case "tools/list": result = new { tools = CadMcp.Tools() }; break;
+                case "ping": break;
+                case "tools/list": result["tools"] = CadMcp.Tools(); break;
                 case "tools/call":
-                    object args = ChatProtocol.Get(message, "params");
                     string tool = ChatProtocol.Text(args, "name");
                     var input = ChatProtocol.Get(args, "arguments") as Map;
-                    if (input == null || !CadMcp.Names.ContainsKey(tool ?? ""))
+                    if (input == null || !CadMcp.Names.ContainsKey(tool))
                         return new { jsonrpc = "2.0", id, error = new { code = -32602, message = "Invalid tool or arguments" } };
+                    string value;
                     try
                     {
-                        var value = CadMcp.Invoke(tool, input);
-                        result = new { content = new[] { new { type = "text", text = value } }, isError = false };
+                        if (!CadMcp.ValidArguments(tool, input)) throw new InvalidOperationException("工具参数与声明不符。");
+                        value = CadMcp.Invoke(tool, input);
+                        result["isError"] = false;
                     }
                     catch (InvalidOperationException e)
                     {
-                        result = new { content = new[] { new { type = "text", text = e.Message } }, isError = true };
+                        value = e.Message;
+                        result["isError"] = true;
                     }
+                    result["content"] = new[] { new { type = "text", text = value } };
                     break;
                 default: return new { jsonrpc = "2.0", id, error = new { code = -32601, message = "Method not found" } };
             }
@@ -83,12 +107,15 @@ namespace CadAssistant
             using (var reader = new System.IO.StreamReader(Console.OpenStandardInput(), utf8))
             using (var writer = new System.IO.StreamWriter(Console.OpenStandardOutput(), utf8) { AutoFlush = true })
             {
+                bool legacy = false;
                 string line;
                 while ((line = reader.ReadLine()) != null)
                 {
                     try
                     {
-                        var response = Answer(json.DeserializeObject(line) as Map);
+                        var message = json.DeserializeObject(line) as Map;
+                        var response = Answer(message, legacy);
+                        if (response != null && ChatProtocol.Text(message, "method") == "initialize") legacy = true;
                         if (response != null) writer.WriteLine(json.Serialize(response));
                     }
                     catch (Exception) { writer.WriteLine("{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"Parse error\"}}"); }
