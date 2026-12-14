@@ -9,7 +9,7 @@ namespace CadAssistant
 {
     internal sealed class DshSession
     {
-        internal const string Version = "0.3.0-rc.1";
+        internal const string Version = "0.3.0-rc.2";
         private sealed class Request
         {
             public string kind { get; set; }

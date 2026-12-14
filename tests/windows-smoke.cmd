@@ -28,6 +28,9 @@ if errorlevel 2 (
   exit /b 0
 )
 if errorlevel 1 exit /b 1
+rem Exercise the published EXE through the official client in a separate test-only npm project.
+call npm.cmd --prefix tests\mcp ci --ignore-scripts --no-fund --no-audit || exit /b 1
+node tests\mcp\compat.mjs artifacts\published\AI_CAD_Assistant.exe || exit /b 1
 copy /Y artifacts\test\WindowsSmoke.exe artifacts\published\ >nul || exit /b 1
 cd artifacts\published
 echo Testing checked-in ZIP

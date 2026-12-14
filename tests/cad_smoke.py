@@ -40,7 +40,7 @@ def run(browser,w,h):
     el('#cad-example').click()
     el('#prompt').press('Enter')
     expect(el('.cad-card')).to_contain_text('仅生成')
-    expect(el('.cad-card')).to_contain_text('DSH 0.3.0-rc.1')
+    expect(el('.cad-card')).to_contain_text('DSH 0.3.0-rc.2')
     page.wait_for_function("document.querySelector('canvas')?.width>350")
     assert page.evaluate("document.querySelector('canvas').toDataURL().length>3000")
     expect(el('.plan-list button')).to_have_count(18)

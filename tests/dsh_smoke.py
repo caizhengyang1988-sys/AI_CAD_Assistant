@@ -44,7 +44,7 @@ with sync_playwright() as p:
             page.evaluate("""id=>{
               window.calls=[];
               receive('dshStart',{id,model:'test',text:'圆柱体直径10mm，高20mm',
-                    version:id==='wrong'?'0.0':'0.3.0-rc.1'});
+                    version:id==='wrong'?'0.0':'0.3.0-rc.2'});
             }""", name)
             page.wait_for_function("end=>calls.at(-1)?.action===end", arg=terminal)
             messages = page.evaluate('calls')
@@ -57,7 +57,7 @@ with sync_playwright() as p:
         assert [m["action"] for m in msgs]==["infer","review","skills","infer","review","submit","done"]
         assert "furniture-design" in msgs[2]["skills"]
         assert "靠背" in msgs[3]["instruction"]
-        assert msgs[-1]["version"] == "0.3.0-rc.1"
+        assert msgs[-1]["version"] == "0.3.0-rc.2"
         page.evaluate("window.CadDshBundle={...CadDshBundle,worker:CadDshBundle.worker+' '}")
         assert len(run("corrupt", "fault")) == 1
         assert page.evaluate("!events.includes('cad.run') && !scriptRuns")

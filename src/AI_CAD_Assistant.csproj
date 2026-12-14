@@ -6,7 +6,7 @@
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <LangVersion>latest</LangVersion>
     <RootNamespace>CadAssistant</RootNamespace>
-    <Version>0.10.0</Version>
+    <Version>0.10.1</Version>
     <Product>AI 建模助手</Product>
     <Description>SOLIDWORKS 建模助手 · 建模任务、脚本生成与独立核验</Description>
     <ApplicationIcon>Host/Assistant.ico</ApplicationIcon>

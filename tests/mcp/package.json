@@ -1,0 +1,8 @@
+{
+  "name": "ai-cad-mcp-compat",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "@modelcontextprotocol/client": "2.5.0"
+  }
+}
